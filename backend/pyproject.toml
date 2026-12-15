@@ -1,0 +1,19 @@
+# Tool configuration only — dependencies live in requirements*.txt.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# E/F: pyflakes + pycodestyle, I: import sorting, B: bugbear, UP: modern syntax,
+# ANN: require type hints on function signatures (per CLAUDE.md).
+select = ["E", "F", "I", "B", "UP", "ANN"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ANN"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]

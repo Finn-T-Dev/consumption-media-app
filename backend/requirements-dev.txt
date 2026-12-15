@@ -1,0 +1,5 @@
+# Development / CI tooling (includes runtime deps)
+-r requirements.txt
+pytest==9.2.0   # test runner
+ruff==0.17.7    # linter + formatter
+mypy==2.4.1     # static type checker
