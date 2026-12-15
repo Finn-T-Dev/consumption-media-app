@@ -51,6 +51,172 @@ doesn't exist. Accounts are created from the command line (`python -m app.cli cr
 which requires shell and database access. The CLI issues a one-time temporary password and
 flags the account `must_change_password`, so the admin never knows the user's real password.
 
+## How login works
+
+HTTP has no memory: each request arrives with no link to the one before. Logging in
+means giving the browser something it can show on every later request to prove who it is.
+
+```
+POST /login  (username + password)
+   └─► check password ─► sign a token ─► Set-Cookie: session=<token>
+GET /me      (browser attaches the cookie by itself)
+   └─► check signature + expiry ─► load user from database ─► 200, or 401
+```
+
+| Endpoint (under `/api/v1/auth`) | Job |
+|---|---|
+| `POST /login` | Checks the password and sets the session cookie. |
+| `POST /logout` | Deletes the cookie. |
+| `GET /me` | Returns the logged-in user. The frontend calls this on page load, because JavaScript can't read the cookie. |
+| `POST /change-password` | Replaces the password (at least 12 characters) and lifts the temporary-password block. |
+
+| File | Job |
+|---|---|
+| `app/security.py` | Password hashing and token signing. Knows nothing about HTTP or the database. |
+| `app/api/deps.py` | Works out who is making a request, and whether they're allowed to. |
+| `app/api/auth.py` | The endpoints above. |
+| `app/api/errors.py` | Gives every error we raise the same shape. |
+| `app/schemas/auth.py` | Request and response shapes. `UserResponse` lists what may leave the server, so the password hash can't slip out. |
+
+### What is in the token?
+
+It's a **JWT**: a small piece of JSON plus a signature made with `JWT_SECRET`. It holds the
+user's ID, an expiry date (7 days) and a password fingerprint (explained below). It is
+*signed, not encrypted*: its owner could read it, but changing it breaks the signature.
+Anyone who knows `JWT_SECRET` can log in as anybody, so the app refuses to start with a
+short or placeholder secret.
+
+### Why a cookie and not `localStorage`?
+
+The common alternative is to keep the token in `localStorage` and attach it with
+JavaScript. But then *any* script on the page can read it, so a single cross-site scripting
+(XSS) bug or bad npm package could copy it and use it elsewhere for days. Each cookie
+setting closes off something specific:
+
+| Setting | Effect |
+|---|---|
+| `HttpOnly` | JavaScript can't read the cookie, so a malicious script can't steal it. It could still make requests while the page is open, so XSS still matters. |
+| `Secure` | Only sent over HTTPS. Chrome and Firefox make an exception for `http://localhost`. In Safari, set `COOKIE_SECURE=false` in `.env` for local development. |
+| `SameSite=Strict` | Not sent on requests started by other websites. |
+| `Path=/api` | Only sent to the API, not with every image and script. |
+
+**The trade-off is CSRF** (cross-site request forgery). Browsers attach cookies
+automatically, so another site could try to submit a form to our API while you're logged
+in. `SameSite=Strict` stops the cookie going along with it. `Strict` sometimes annoys
+people, because following a link from another site looks logged out. That doesn't
+affect us: our page itself needs no cookie, and the API calls it then makes are same-site.
+Two rules keep this safe: `GET` endpoints must never change data, and untrusted content
+shouldn't be hosted on a sibling subdomain, which browsers count as the same site.
+
+### Why look up the user on every request?
+
+A JWT can be checked without the database, but then it would stay valid until it expires,
+even if you deactivate the account. One primary-key lookup is cheap, and it means:
+
+- `deactivate-user` takes effect on the next request.
+- Changing or resetting a password ends all of that user's existing sessions. The token
+  carries a fingerprint of the stored password hash; a new password means a new hash, so
+  old tokens stop matching. This needs no extra column or sessions table.
+
+**Known limit:** logging out deletes the cookie from that browser, but the server keeps no
+list of tokens, so a copy made earlier would work until it expires or the password
+changes. If we ever want a "log out this device" list, we'd add a sessions table.
+
+### Forcing a new password
+
+Endpoints say who may call them through the type of their `user` parameter:
+
+- `ReadyUser`: logged in *and* has chosen their own password. **Use this by default.**
+- `CurrentUser`: also accepts temporary passwords. Only for `/me` and `/change-password`;
+  without it, a new user could never reach the page that lets them continue.
+
+```python
+@router.get("/api/v1/games")
+def search_games(user: ReadyUser) -> ...:
+```
+
+The check lives on the server because a frontend redirect is only a convenience: anyone can
+call the API directly.
+
+### Smaller decisions
+
+- **One message for every failed login.** Wrong password, unknown user and deactivated
+  account look identical, so the form can't be used to find out who has an account. We even
+  check a dummy hash for unknown usernames, since a faster reply would give it away.
+- **Errors have a code and a message**, like
+  `{"detail": {"code": "password_change_required", "message": "..."}}`. The frontend acts on
+  the code, so the wording can change freely. (FastAPI's own 422 validation errors keep
+  their built-in format, where `detail` is a list.)
+- **A wrong current password gives 400, not 401.** The frontend can then treat 401 as
+  "your session has ended" every time.
+
+**Still to do before going public:** limit repeated login attempts. Argon2 makes each guess
+slow, but nothing yet stops someone from continuing to guess.
+
+## How the frontend fits together
+
+| Folder (in `frontend/src`) | Job |
+|---|---|
+| `api/` | The only code that calls the backend. `client.ts` wraps `fetch`; `auth.ts` has one function per endpoint, with types mirroring the Pydantic schemas. |
+| `auth/` | Who is logged in: the shared query, login/logout hooks and route guards. |
+| `pages/` | One component per URL. |
+| `components/` | Reusable pieces with no knowledge of a particular page. |
+| `App.tsx` | The map from URLs to pages. |
+| `test/` | Test setup, and a fake backend that stands in for the real one. |
+
+Each layer only uses the ones below it: **page → hook → API function → `request()`**. When
+an endpoint changes, the fix starts in one file in `api/`, and TypeScript points out
+everything else affected.
+
+### Why wrap `fetch`?
+
+`fetch` only throws if no response arrives. A 401 or 500 counts as "success", which is easy
+to forget. `request()` turns every kind of failure into an `ApiError` with a `status`, a
+`code` to act on and a `message` that is safe to show. Pages never deal with raw responses.
+
+### Where is "logged in" stored?
+
+Only the server really knows, since JavaScript can't read the cookie. So we treat it like
+any other server data: a TanStack Query called `current-user`, which asks `GET /me`. Every
+component that needs the user reads the same cached answer, so there's no separate copy to
+get out of step. It has four states:
+
+| State | Meaning | What you see |
+|---|---|---|
+| pending | Haven't heard back yet | "Loading…", so the login page doesn't flash up on refresh |
+| error | Couldn't find out (server down) | An error with a "Try again" button |
+| `null` | Nobody is logged in | The login page |
+| a `User` | Logged in | The site |
+
+`null` and "error" are kept apart on purpose: if the server is down, telling people to log
+in again would be misleading.
+
+Logging in, logging out and changing password update that cached answer directly. They also
+clear all other cached data, so the next person on a shared computer can't see the last
+person's.
+
+### Route guards
+
+In `App.tsx`, pages are nested inside guards that mirror the backend:
+
+| Guard | Backend equivalent | Otherwise goes to |
+|---|---|---|
+| `RequireLogin` | `CurrentUser` | `/login`, then back to the page you wanted |
+| `RequireOwnPassword` | `ReadyUser` | `/change-password` |
+
+New pages belong inside both, next to `HomePage`. Guards only decide *what to show*. Anyone
+can edit JavaScript in their own browser, so the backend's checks are the real protection.
+
+A session can also end while you're using the site. Any request may be the one to discover
+it, so `auth/session.ts` watches for the `not_authenticated` code in one place. It sets the
+current user to `null`, and the guards do the rest.
+
+### How it's tested
+
+Tests render the whole app and use it like a person would: type in a labelled field, click a
+button, look for text. Only `fetch` is faked, so the pages, hooks, guards and API client are
+all exercised together, and tests survive internal refactoring.
+
 ## How the database code fits together
 
 | File | Job |

@@ -5,6 +5,7 @@ touch real data. Each test runs inside a transaction that is rolled back afterwa
 so tests can't affect each other even when the code under test calls commit().
 """
 
+import os
 from collections.abc import Iterator
 
 import psycopg
@@ -13,6 +14,10 @@ from psycopg import sql
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
+
+# Fixed settings for tests, set before the app reads its config. Overrides backend/.env.
+os.environ["JWT_SECRET"] = "test-only-secret-that-is-long-enough"
+os.environ["COOKIE_SECURE"] = "true"
 
 import app.models  # noqa: F401  (registers models on Base.metadata)
 from app.config import get_settings

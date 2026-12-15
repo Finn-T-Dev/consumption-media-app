@@ -18,19 +18,15 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models import User
-from app.security import generate_temporary_password, hash_password
+from app.security import generate_temporary_password, hash_password, normalise_identifier
 
 
 class CliError(Exception):
     """A user-facing error (bad input, missing user...)."""
 
 
-def _normalise(value: str) -> str:
-    return value.strip().lower()
-
-
 def _get_user(session: Session, username: str) -> User:
-    user = session.scalar(select(User).where(User.username == _normalise(username)))
+    user = session.scalar(select(User).where(User.username == normalise_identifier(username)))
     if user is None:
         raise CliError(f"No user named '{username}'.")
     return user
@@ -38,7 +34,7 @@ def _get_user(session: Session, username: str) -> User:
 
 def create_user(session: Session, username: str, email: str, is_admin: bool) -> str:
     """Create an account and return its one-time temporary password."""
-    username, email = _normalise(username), _normalise(email)
+    username, email = normalise_identifier(username), normalise_identifier(email)
     if not username or not email or "@" not in email:
         raise CliError("A username and a valid email are required.")
     existing = session.scalar(
@@ -109,14 +105,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         with SessionLocal() as session:
             if args.command == "create-user":
                 pw = create_user(session, args.username, args.email, args.admin)
-                print(f"Created user '{_normalise(args.username)}'.")
+                print(f"Created user '{normalise_identifier(args.username)}'.")
                 print(f"Temporary password (shown once, must be changed on first login): {pw}")
             elif args.command == "reset-password":
                 pw = reset_password(session, args.username)
-                print(f"New temporary password for '{_normalise(args.username)}': {pw}")
+                print(f"New temporary password for '{normalise_identifier(args.username)}': {pw}")
             elif args.command == "deactivate-user":
                 deactivate_user(session, args.username)
-                print(f"Deactivated '{_normalise(args.username)}'.")
+                print(f"Deactivated '{normalise_identifier(args.username)}'.")
             elif args.command == "list-users":
                 for u in list_users(session):
                     flags = [
