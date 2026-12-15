@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.media import MediaType
+
 
 class CategoryScore(BaseModel):
     score: float = Field(ge=0, le=10, multiple_of=0.5, allow_inf_nan=False)
@@ -27,6 +29,19 @@ class ReviewResponse(BaseModel):
     hours_played: float | None
     scores: dict[str, CategoryScore]
     created_at: datetime
+    updated_at: datetime
+
+
+class MyReviewResponse(BaseModel):
+    """One line in the list of your own reviews: the verdict, and what it's about."""
+
+    media_type: MediaType
+    media_id: str  # the provider's ID, as used in page addresses
+    title: str
+    image_url: str | None
+    overall_score: float
+    would_recommend: bool
+    hours_played: float | None
     updated_at: datetime
 
 

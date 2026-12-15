@@ -4,6 +4,7 @@ import { ApiError, getErrorMessage } from '../api/client'
 import type { GameDetails } from '../api/games'
 import { ErrorMessage } from '../components/ErrorMessage'
 import { MetacriticScore } from '../components/MetacriticScore'
+import type { BackLink } from '../games/backLink'
 import { formatDate, formatList } from '../games/format'
 import { useGame } from '../games/hooks'
 import { useGameReviews } from '../reviews/hooks'
@@ -14,8 +15,8 @@ export function GamePage() {
   const { gameId = '' } = useParams()
   const game = useGame(gameId)
   const location = useLocation()
-  // GameCard passes along the search it was part of, so we can link back to it.
-  const state = location.state as { search?: string } | null
+  // Set by the link that led here; missing if the address was opened directly.
+  const backLink = (location.state as BackLink | null) ?? { to: '/', label: 'Back to search' }
 
   // 404: no such game. 422: the address isn't a number, as in /games/abc.
   if (game.error instanceof ApiError && [404, 422].includes(game.error.status)) {
@@ -23,11 +24,8 @@ export function GamePage() {
   }
   return (
     <>
-      <Link
-        to={{ pathname: '/', search: state?.search ?? '' }}
-        className="text-sm text-indigo-300 hover:text-indigo-200"
-      >
-        ← Back to search
+      <Link to={backLink.to} className="text-sm text-indigo-300 hover:text-indigo-200">
+        ← {backLink.label}
       </Link>
       <div className="mt-4">
         {game.isPending && (

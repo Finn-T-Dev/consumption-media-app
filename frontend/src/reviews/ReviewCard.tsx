@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Category, Review } from '../api/reviews'
+import { formatDay } from '../games/format'
 
 interface ReviewCardProps {
   review: Review
@@ -9,7 +10,6 @@ interface ReviewCardProps {
 }
 
 export function ReviewCard({ review, categories, children }: ReviewCardProps) {
-  const updated = new Date(review.updated_at).toLocaleDateString(undefined, { dateStyle: 'long' })
   return (
     <article
       aria-label={`Review by ${review.username}`}
@@ -18,7 +18,7 @@ export function ReviewCard({ review, categories, children }: ReviewCardProps) {
       <header className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h3 className="font-semibold">{review.username}</h3>
         <p className="text-sm text-slate-400">
-          {updated}
+          {formatDay(review.updated_at)}
           {review.hours_played !== null && ` · ${review.hours_played.toLocaleString()} hours played`}
         </p>
         <p className={`text-sm ${review.would_recommend ? 'text-green-300' : 'text-red-300'}`}>

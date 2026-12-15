@@ -9,6 +9,7 @@ app = FastAPI(title="Game Review API")
 app.include_router(auth.router)
 app.include_router(games.router)
 app.include_router(reviews.router)
+app.include_router(reviews.my_reviews_router)
 
 
 class HealthResponse(BaseModel):

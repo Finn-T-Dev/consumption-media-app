@@ -317,7 +317,7 @@ new categories need no change to the tables. The categories for each media type 
 
 **Why a `media_items` table, when RAWG has the games?** Reviews point at "a media item", not
 "a game", which is what lets films and books join later. We only store items that have been
-reviewed, plus their title and cover, so a "my reviews" page won't need to call RAWG.
+reviewed, plus their title and cover, so the "My reviews" page doesn't need to call RAWG.
 
 ### Let the database enforce the rules
 
@@ -337,6 +337,10 @@ Code can have bugs and gets rewritten. Constraints protect the data regardless.
 | `PUT /review` | Write *or* edit your own review. |
 | `DELETE /review` | Delete your own review. |
 
+`GET /api/v1/my-reviews` lists everything *you* have reviewed. It sits outside `/games`
+because it will cover films and books too. It needs only our own database, thanks to the
+title and cover kept in `media_items`, so it works even when RAWG is down.
+
 **Why `PUT` for both?** `PUT` means "make it look like this". Sending it twice has the same
 result as sending it once, so a double-click or a retry is harmless. It also means the
 frontend needs only one save function.
@@ -347,6 +351,12 @@ address doesn't include a review ID or user ID; the server takes "whose" from th
 **What if two saves arrive together?** Both might see "no review yet" and both try to create
 one. `save_review` locks the game's row in `media_items` first, so they take turns: the
 first creates the review and the second edits it.
+
+### Keeping lists up to date after a change
+
+The same review appears on the game page and on "My reviews", and each has its own cached
+request. Every review request's cache key starts with `reviews`, so saving or deleting marks
+them all as out of date in one go, rather than having to remember which pages are affected.
 
 ### Average user score
 

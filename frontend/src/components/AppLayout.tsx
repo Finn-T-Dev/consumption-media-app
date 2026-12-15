@@ -16,6 +16,9 @@ export function AppLayout() {
           <Link to="/" className="mr-auto text-lg font-bold">
             Game Reviews
           </Link>
+          <Link to="/my-reviews" className="text-sm text-slate-300 hover:text-white">
+            My reviews
+          </Link>
           <span className="text-sm text-slate-400">{user?.username}</span>
           <Link to="/change-password" className="text-sm text-slate-300 hover:text-white">
             Change password

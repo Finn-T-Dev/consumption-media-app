@@ -10,3 +10,8 @@ export function formatDate(isoDate: string | null): string {
 export function formatList(values: string[]): string {
   return values.length > 0 ? values.join(', ') : 'Unknown'
 }
+
+/** The day something happened, in the visitor's own time zone. */
+export function formatDay(timestamp: string): string {
+  return new Date(timestamp).toLocaleDateString(undefined, { dateStyle: 'long' })
+}

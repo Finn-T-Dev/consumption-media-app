@@ -36,6 +36,18 @@ def list_reviews(db: Session, media_type: MediaType, external_id: str) -> list[R
     )
 
 
+def list_user_reviews(db: Session, user: User) -> list[Review]:
+    """Everything the user has reviewed, of every media type."""
+    return list(
+        db.scalars(
+            select(Review)
+            .where(Review.user_id == user.id)
+            .options(joinedload(Review.media_item), selectinload(Review.scores))
+            .order_by(Review.updated_at.desc(), Review.id.desc())
+        )
+    )
+
+
 def save_review(
     db: Session,
     user: User,

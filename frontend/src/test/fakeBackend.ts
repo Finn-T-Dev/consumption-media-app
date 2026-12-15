@@ -117,6 +117,22 @@ export function installFakeBackend(options: { account?: User; loggedIn?: boolean
           reviews: backend.reviews,
         })
       }
+      case 'GET /api/v1/my-reviews':
+        return json(
+          200,
+          backend.reviews
+            .filter((review) => review.user_id === account.id)
+            .map((review) => ({
+              media_type: 'game',
+              media_id: String(hades.id),
+              title: hades.name,
+              image_url: null,
+              overall_score: review.scores.overall.score,
+              would_recommend: review.would_recommend,
+              hours_played: review.hours_played,
+              updated_at: review.updated_at,
+            })),
+        )
       case `PUT /api/v1/games/${hades.id}/review`: {
         if (backend.failNextSave) {
           backend.failNextSave = false

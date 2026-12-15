@@ -13,6 +13,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, attribute_keyed_dict, mapped_column, relationship
 
 from app.db import Base
+from app.models.media_item import MediaItem
 from app.models.user import User
 
 
@@ -34,6 +35,7 @@ class Review(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     user: Mapped[User] = relationship()
+    media_item: Mapped[MediaItem] = relationship()
     # Used like a dictionary: review.scores["gameplay"].score
     scores: Mapped[dict[str, "ReviewScore"]] = relationship(
         collection_class=attribute_keyed_dict("category"),

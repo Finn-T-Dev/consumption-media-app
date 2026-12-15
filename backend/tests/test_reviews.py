@@ -85,6 +85,7 @@ def test_requires_login(client: TestClient) -> None:
     assert client.get(f"{URL}/reviews").status_code == 401
     assert client.put(f"{URL}/review", json=review()).status_code == 401
     assert client.delete(f"{URL}/review").status_code == 401
+    assert client.get("/api/v1/my-reviews").status_code == 401
 
 
 def test_game_without_reviews(client: TestClient, act_as: ActAs, rawg: FakeRawg) -> None:
@@ -153,6 +154,30 @@ def test_delete_only_removes_own_review(
     [left] = client.get(f"{URL}/reviews").json()["reviews"]
     assert left["username"] == "alice"
     assert db_session.scalar(select(func.count()).select_from(ReviewScore)) == len(CATEGORIES)
+
+
+def test_my_reviews(client: TestClient, act_as: ActAs, rawg: FakeRawg) -> None:
+    act_as("bob")
+    client.put(f"{URL}/review", json=review(2))
+    act_as("alice")
+    assert client.get("/api/v1/my-reviews").json() == []
+    client.put("/api/v1/games/1/review", json=review(6.5))
+    client.put("/api/v1/games/2/review", json=review(9, hours_played=None))
+    client.put("/api/v1/games/1/review", json=review(7))  # edited last, so listed first
+
+    rawg.error = ProviderError()  # the list must not depend on RAWG
+    mine = client.get("/api/v1/my-reviews").json()
+    assert [(r["media_id"], r["overall_score"]) for r in mine] == [("1", 7), ("2", 9)]
+    assert (
+        mine[0].items()
+        >= {
+            "media_type": "game",
+            "title": "Hades",
+            "image_url": None,
+            "would_recommend": True,
+            "hours_played": 12.5,
+        }.items()
+    )
 
 
 @pytest.mark.parametrize("score", [-0.5, 10.5, 7.3, None])

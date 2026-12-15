@@ -9,6 +9,7 @@ import { ErrorMessage } from './components/ErrorMessage'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { GamePage } from './pages/GamePage'
 import { LoginPage } from './pages/LoginPage'
+import { MyReviewsPage } from './pages/MyReviewsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { SearchPage } from './pages/SearchPage'
 
@@ -46,6 +47,7 @@ function App() {
           <Route element={<AppLayout />}>
             <Route index element={<SearchPage />} />
             <Route path="/games/:gameId" element={<GamePage />} />
+            <Route path="/my-reviews" element={<MyReviewsPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>

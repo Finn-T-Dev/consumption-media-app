@@ -1,9 +1,11 @@
 import { Link, useLocation } from 'react-router'
 import type { GameSummary } from '../api/games'
 import { MetacriticScore } from '../components/MetacriticScore'
+import type { BackLink } from './backLink'
 
 export function GameCard({ game }: { game: GameSummary }) {
   const { search } = useLocation()
+  const backLink: BackLink = { to: `/${search}`, label: 'Back to search' }
   return (
     <li className="relative overflow-hidden rounded-xl border border-slate-800 bg-slate-900/60 focus-within:border-indigo-400 hover:border-slate-600">
       <div className="aspect-video bg-slate-800">
@@ -17,7 +19,7 @@ export function GameCard({ game }: { game: GameSummary }) {
             {/* after:inset-0 stretches the link over the whole card. */}
             <Link
               to={`/games/${game.id}`}
-              state={{ search }}
+              state={backLink}
               className="outline-none after:absolute after:inset-0"
             >
               {game.name}

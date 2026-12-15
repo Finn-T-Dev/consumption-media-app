@@ -1,4 +1,4 @@
-"""Reviews of games. The logic lives in app/reviews.py, ready to share with other media."""
+"""Review endpoints. The logic lives in app/reviews.py, ready to share with other media."""
 
 from dataclasses import asdict
 from statistics import fmean
@@ -14,6 +14,7 @@ from app.models import Review
 from app.schemas.reviews import (
     CategoryResponse,
     CategoryScore,
+    MyReviewResponse,
     ReviewListResponse,
     ReviewRequest,
     ReviewResponse,
@@ -22,6 +23,9 @@ from app.schemas.reviews import (
 router = APIRouter(
     prefix="/api/v1/games/{game_id}", tags=["reviews"], dependencies=[Depends(get_ready_user)]
 )
+
+# Not under /games, because your reviews can be of any type of media.
+my_reviews_router = APIRouter(prefix="/api/v1/my-reviews", tags=["reviews"])
 
 
 def _to_response(review: Review) -> ReviewResponse:
@@ -75,3 +79,20 @@ def save_my_review(
 @router.delete("/review", status_code=status.HTTP_204_NO_CONTENT)
 def delete_my_review(game_id: GameId, user: ReadyUser, db: DbSession) -> None:
     reviews.delete_review(db, user, MediaType.GAME, str(game_id))
+
+
+@my_reviews_router.get("", response_model=list[MyReviewResponse])
+def list_my_reviews(user: ReadyUser, db: DbSession) -> list[MyReviewResponse]:
+    return [
+        MyReviewResponse(
+            media_type=MediaType(review.media_item.media_type),
+            media_id=review.media_item.external_id,
+            title=review.media_item.title,
+            image_url=review.media_item.image_url,
+            overall_score=review.scores[OVERALL.key].score,
+            would_recommend=review.would_recommend,
+            hours_played=review.hours_played,
+            updated_at=review.updated_at,
+        )
+        for review in reviews.list_user_reviews(db, user)
+    ]

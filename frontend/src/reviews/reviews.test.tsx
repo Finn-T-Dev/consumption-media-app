@@ -89,3 +89,34 @@ describe('reviews', () => {
     expect(screen.getByRole('article', { name: 'Review by bob' })).toBeInTheDocument()
   })
 })
+
+describe('my reviews page', () => {
+  it('lists only your reviews and links to the game and back', async () => {
+    const backend = installFakeBackend({ loggedIn: true })
+    backend.reviews = [myReview, makeReview()]
+    const user = renderApp()
+    await user.click(await screen.findByRole('link', { name: 'My reviews' }))
+
+    const row = await screen.findByRole('listitem')
+    expect(row).toHaveTextContent('Overall score: 8 / 10')
+    expect(row).toHaveTextContent('40 hours played')
+    expect(row).toHaveTextContent('Recommended')
+
+    await user.click(within(row).getByRole('link', { name: 'Hades' }))
+    await user.click(await screen.findByRole('button', { name: 'Edit your review' }))
+    const overall = within(screen.getByRole('group', { name: 'Overall' }))
+    await user.selectOptions(overall.getByLabelText('Score'), '3.5')
+    await user.click(screen.getByRole('button', { name: 'Save review' }))
+    await screen.findByRole('article', { name: 'Review by alice' })
+
+    await user.click(screen.getByRole('link', { name: '← Back to my reviews' }))
+    expect(await screen.findByText('3.5')).toBeInTheDocument()
+  })
+
+  it('suggests finding a game when there are none', async () => {
+    const backend = installFakeBackend({ loggedIn: true })
+    backend.reviews = [makeReview()]
+    renderApp('/my-reviews')
+    expect(await screen.findByRole('link', { name: 'Find a game to review' })).toBeInTheDocument()
+  })
+})

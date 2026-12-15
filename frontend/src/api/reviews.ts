@@ -33,6 +33,19 @@ export interface ReviewList {
   reviews: Review[]
 }
 
+export interface MyReview {
+  media_type: 'game'
+  media_id: string
+  title: string
+  image_url: string | null
+  overall_score: number
+  would_recommend: boolean
+  hours_played: number | null
+  updated_at: string
+}
+
+export const getMyReviews = () => request<MyReview[]>('/my-reviews')
+
 export const getGameReviews = (gameId: number) => request<ReviewList>(`/games/${gameId}/reviews`)
 
 /** Creates your review of the game, or replaces the one you already wrote. */
