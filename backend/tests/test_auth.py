@@ -1,4 +1,3 @@
-from collections.abc import Iterator
 from datetime import timedelta
 
 import pytest
@@ -16,14 +15,6 @@ from app.main import app
 from app.models import User
 
 NEW_PASSWORD = "a brand new passphrase"
-
-
-@pytest.fixture
-def client(db_session: Session) -> Iterator[TestClient]:
-    app.dependency_overrides[get_db] = lambda: db_session
-    # https, because the session cookie is Secure and wouldn't be sent back over http.
-    yield TestClient(app, base_url="https://testserver")
-    app.dependency_overrides.clear()
 
 
 @pytest.fixture

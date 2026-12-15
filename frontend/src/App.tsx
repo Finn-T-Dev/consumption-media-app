@@ -7,9 +7,10 @@ import { Button } from './components/Button'
 import { CenteredCard } from './components/CenteredCard'
 import { ErrorMessage } from './components/ErrorMessage'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
-import { HomePage } from './pages/HomePage'
+import { GamePage } from './pages/GamePage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { SearchPage } from './pages/SearchPage'
 
 function App() {
   const session = useCurrentUser()
@@ -43,7 +44,8 @@ function App() {
         <Route path="/change-password" element={<ChangePasswordPage />} />
         <Route element={<RequireOwnPassword />}>
           <Route element={<AppLayout />}>
-            <Route index element={<HomePage />} />
+            <Route index element={<SearchPage />} />
+            <Route path="/games/:gameId" element={<GamePage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>

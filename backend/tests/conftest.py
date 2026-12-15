@@ -10,6 +10,7 @@ from collections.abc import Iterator
 
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
 from psycopg import sql
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.engine import make_url
@@ -18,10 +19,11 @@ from sqlalchemy.orm import Session
 # Fixed settings for tests, set before the app reads its config. Overrides backend/.env.
 os.environ["JWT_SECRET"] = "test-only-secret-that-is-long-enough"
 os.environ["COOKIE_SECURE"] = "true"
+os.environ["RAWG_API_KEY"] = "test-rawg-key"  # so a test can never use the real quota
 
-import app.models  # noqa: F401  (registers models on Base.metadata)
 from app.config import get_settings
-from app.db import Base
+from app.db import Base, get_db
+from app.main import app  # also registers every model on Base.metadata
 
 
 @pytest.fixture(scope="session")
@@ -58,3 +60,11 @@ def db_session(engine: Engine) -> Iterator[Session]:
         finally:
             session.close()
             transaction.rollback()
+
+
+@pytest.fixture
+def client(db_session: Session) -> Iterator[TestClient]:
+    app.dependency_overrides[get_db] = lambda: db_session
+    # https, because the session cookie is Secure and wouldn't be sent back over http.
+    yield TestClient(app, base_url="https://testserver")
+    app.dependency_overrides.clear()

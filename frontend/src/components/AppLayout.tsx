@@ -2,6 +2,7 @@ import { Link, Outlet } from 'react-router'
 import { getErrorMessage } from '../api/client'
 import { useCurrentUser, useLogout } from '../auth/hooks'
 import { ErrorMessage } from './ErrorMessage'
+import { ScrollToTop } from './ScrollToTop'
 
 /** Header shown on every normal page. The page itself renders in <Outlet />. */
 export function AppLayout() {
@@ -9,6 +10,7 @@ export function AppLayout() {
   const logout = useLogout()
   return (
     <>
+      <ScrollToTop />
       <header className="border-b border-slate-800">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
           <Link to="/" className="mr-auto text-lg font-bold">
@@ -32,6 +34,13 @@ export function AppLayout() {
         {logout.isError && <ErrorMessage>{getErrorMessage(logout.error)}</ErrorMessage>}
         <Outlet />
       </main>
+      {/* RAWG's terms ask for a link wherever its data is used. */}
+      <footer className="mx-auto max-w-5xl px-4 pb-8 text-sm text-slate-400">
+        Game data from{' '}
+        <a href="https://rawg.io" target="_blank" rel="noreferrer" className="underline">
+          RAWG
+        </a>
+      </footer>
     </>
   )
 }

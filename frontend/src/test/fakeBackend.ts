@@ -1,5 +1,6 @@
 import { vi } from 'vitest'
 import type { User } from '../api/auth'
+import type { GameDetails, GameFilters } from '../api/games'
 
 export const alice: User = {
   id: 1,
@@ -7,6 +8,29 @@ export const alice: User = {
   email: 'alice@example.com',
   is_admin: false,
   must_change_password: false,
+}
+
+export const hades: GameDetails = {
+  id: 274755,
+  name: 'Hades',
+  original_name: null,
+  released: '2020-09-17',
+  description: 'Defy the god of the dead.',
+  image_url: null,
+  website: null,
+  platforms: ['PC', 'Nintendo Switch'],
+  genres: ['Action', 'Indie'],
+  developers: ['Supergiant Games'],
+  publishers: [],
+  metacritic: 93,
+  rawg_rating: 4.41,
+  rawg_rating_count: 2134,
+  rawg_url: 'https://rawg.io/games/hades-2018',
+}
+
+const filters: GameFilters = {
+  platforms: [{ id: 7, name: 'Nintendo' }],
+  genres: [{ id: 4, name: 'Action' }],
 }
 
 function json(status: number, body: unknown): Response {
@@ -18,21 +42,49 @@ function error(status: number, code: string, message: string): Response {
 }
 
 /**
- * Replaces fetch() with a tiny in-memory version of the auth endpoints, so tests exercise
- * our real API client. Change `sessionUser` mid-test to simulate e.g. an expired session.
+ * Replaces fetch() with a tiny in-memory version of our API, so tests exercise the real API
+ * client. Change `sessionUser` mid-test to simulate e.g. an expired session, or `games` and
+ * `totalGames` to change what a search finds. `searches` records each search's parameters.
  */
 export function installFakeBackend(options: { account?: User; loggedIn?: boolean } = {}) {
   const account = options.account ?? alice
   const backend = {
     password: 'correct password',
     sessionUser: options.loggedIn ? account : null,
+    games: [hades],
+    totalGames: 1,
+    searches: [] as string[],
   }
 
   const fakeFetch = async (url: string, init?: RequestInit): Promise<Response> => {
     const body: Record<string, string> =
       typeof init?.body === 'string' ? JSON.parse(init.body) : {}
 
-    switch (`${init?.method} ${url}`) {
+    const [path, queryString = ''] = url.split('?')
+
+    if (path.startsWith('/api/v1/games') && !backend.sessionUser) {
+      return error(401, 'not_authenticated', 'Please log in.')
+    }
+
+    switch (`${init?.method} ${path}`) {
+      case 'GET /api/v1/games': {
+        backend.searches.push(queryString)
+        const page = Number(new URLSearchParams(queryString).get('page') ?? 1)
+        const total = backend.totalGames
+        return json(200, {
+          items: backend.games,
+          total,
+          page,
+          page_size: 20,
+          has_next: page * 20 < total,
+        })
+      }
+      case 'GET /api/v1/games/filters':
+        return json(200, filters)
+      case `GET /api/v1/games/${hades.id}`:
+        return json(200, hades)
+      case 'GET /api/v1/games/999':
+        return error(404, 'game_not_found', "We couldn't find that game.")
       case 'POST /api/v1/auth/login':
         if (body.username !== account.username || body.password !== backend.password) {
           return error(401, 'invalid_credentials', 'Incorrect username or password.')

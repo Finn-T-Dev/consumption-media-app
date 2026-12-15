@@ -131,9 +131,12 @@ Endpoints say who may call them through the type of their `user` parameter:
   without it, a new user could never reach the page that lets them continue.
 
 ```python
-@router.get("/api/v1/games")
-def search_games(user: ReadyUser) -> ...:
+@router.post("/api/v1/reviews")
+def create_review(user: ReadyUser, ...) -> ...:
 ```
+
+If a whole group of endpoints needs a login but not the user's details, put the check on the
+router instead, as `app/api/games.py` does. Then it can't be forgotten on a new endpoint.
 
 The check lives on the server because a frontend redirect is only a convenience: anyone can
 call the API directly.
@@ -159,6 +162,7 @@ slow, but nothing yet stops someone from continuing to guess.
 |---|---|
 | `api/` | The only code that calls the backend. `client.ts` wraps `fetch`; `auth.ts` has one function per endpoint, with types mirroring the Pydantic schemas. |
 | `auth/` | Who is logged in: the shared query, login/logout hooks and route guards. |
+| `games/` | Everything about finding games: the search form, result cards and data hooks. |
 | `pages/` | One component per URL. |
 | `components/` | Reusable pieces with no knowledge of a particular page. |
 | `App.tsx` | The map from URLs to pages. |
@@ -204,7 +208,7 @@ In `App.tsx`, pages are nested inside guards that mirror the backend:
 | `RequireLogin` | `CurrentUser` | `/login`, then back to the page you wanted |
 | `RequireOwnPassword` | `ReadyUser` | `/change-password` |
 
-New pages belong inside both, next to `HomePage`. Guards only decide *what to show*. Anyone
+New pages belong inside both, next to `SearchPage`. Guards only decide *what to show*. Anyone
 can edit JavaScript in their own browser, so the backend's checks are the real protection.
 
 A session can also end while you're using the site. Any request may be the one to discover
@@ -216,6 +220,73 @@ current user to `null`, and the guards do the rest.
 Tests render the whole app and use it like a person would: type in a labelled field, click a
 button, look for text. Only `fetch` is faked, so the pages, hooks, guards and API client are
 all exercised together, and tests survive internal refactoring.
+
+## How game search works
+
+```
+SearchPage ─► useGameSearch ─► GET /api/v1/games ─► RawgClient ─► RAWG
+ (URL holds     (remembers       (checks login       (translates
+  the search)    answers)         and input)          both ways)
+```
+
+| Endpoint (under `/api/v1/games`) | Job |
+|---|---|
+| `GET /` | Search and filter, 20 games per page. With no filters, it browses everything. |
+| `GET /filters` | The platforms and genres to offer in the dropdowns. |
+| `GET /{id}` | Full details for one game. |
+
+| File | Job |
+|---|---|
+| `backend/app/providers/rawg.py` | The only file that knows how RAWG names things. |
+| `backend/app/schemas/games.py` | *Our* description of a game. |
+| `backend/app/api/games.py` | The endpoints: checks input and turns failures into tidy errors. |
+| `frontend/src/games/` | The search form, result cards and data hooks. |
+
+### Why translate RAWG's data?
+
+We could pass RAWG's replies straight to the browser, but then its quirks would spread
+everywhere: nested platform objects, fields that are sometimes missing, sometimes null.
+Translating in one place means the rest of the app sees a small, predictable shape. If RAWG
+changes or we switch to another service, one file changes.
+
+RAWG is also **edited by the public**, so we treat its data as untrusted. For example, a
+"website" that isn't an `http(s)` link is dropped, since a `javascript:` link could run code.
+
+### Why does the search live in the URL?
+
+Searching changes the address to something like `/?query=zelda&sort=metacritic`. The page
+reads its state *from* the address rather than keeping its own copy. Refreshing, bookmarks,
+sharing a link and the back button then all work without extra code.
+
+### Looking after the RAWG quota
+
+RAWG's free plan limits requests per month, so we avoid asking twice:
+
+- Typing doesn't search until you press Enter. Choosing a filter does, as that's one request.
+- TanStack Query remembers searches for 10 minutes and games for an hour.
+- Platforms and genres are a fixed list in our code, because they almost never change.
+
+Each browser has its own memory, so two people opening the same game costs two requests.
+If that becomes a problem, the next step is a cache on the backend.
+
+### Things we learned about RAWG
+
+- **Sorting needs "exact" mode.** RAWG normally matches games containing *any* of your
+  words. Sorting "the witcher 3" by score then puts Zelda first. So every order except "Best
+  match" sends `search_exact`.
+- **"Newest" stops at today**, because RAWG lists placeholder dates as far off as 2033. Pick
+  a "To year" to see upcoming games.
+- **Images are resized.** Originals can be over 300 KB each, and a page shows 20. Asking
+  RAWG's image server for a smaller copy cut a typical cover to about 50 KB. This is an
+  undocumented feature, so if covers ever break, look at `_resized` first.
+- **The API key is part of the request URL**, so we never log URLs or raw network errors.
+- **RAWG asks for credit** wherever its data is used, hence the link in the footer.
+
+### Two kinds of user score
+
+The game page shows RAWG users' average, out of 5. Once reviews exist it will also show the
+average from *this* site's users, out of 10. They're labelled separately because they come
+from different people on different scales.
 
 ## How the database code fits together
 
@@ -242,8 +313,9 @@ Games come from RAWG today; TV, movies and books will come from other APIs later
 
 - A generic **media item** concept (`media_type` = game / movie / tv / book, plus the
   external provider's ID), so reviews point at "a media item", not specifically "a game".
-- One **provider module per external API** (`rawg` now, others later) behind a shared
-  interface (`search`, `get_details`), so adding a media type means adding a provider,
-  not rewriting the review system.
+- One **provider module per external API** in `app/providers/` (`rawg` now, others later),
+  each offering `search` and `get_details`, so adding a media type means adding a provider,
+  not rewriting the review system. We'll write down a formal shared interface when the second
+  provider arrives, because with only one we'd be guessing what they have in common.
 - Review categories are currently game-specific (Gameplay, Systems Design, …); they'll be
   defined per media type so a book can have different categories.

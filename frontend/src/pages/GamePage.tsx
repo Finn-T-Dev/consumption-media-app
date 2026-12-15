@@ -1,0 +1,103 @@
+import type { ReactNode } from 'react'
+import { Link, useLocation, useParams } from 'react-router'
+import { ApiError, getErrorMessage } from '../api/client'
+import type { GameDetails } from '../api/games'
+import { ErrorMessage } from '../components/ErrorMessage'
+import { MetacriticScore } from '../components/MetacriticScore'
+import { formatDate, formatList } from '../games/format'
+import { useGame } from '../games/hooks'
+import { NotFoundPage } from './NotFoundPage'
+
+export function GamePage() {
+  const { gameId = '' } = useParams()
+  const game = useGame(gameId)
+  const location = useLocation()
+  // GameCard passes along the search it was part of, so we can link back to it.
+  const state = location.state as { search?: string } | null
+
+  // 404: no such game. 422: the address isn't a number, as in /games/abc.
+  if (game.error instanceof ApiError && [404, 422].includes(game.error.status)) {
+    return <NotFoundPage />
+  }
+  return (
+    <>
+      <Link
+        to={{ pathname: '/', search: state?.search ?? '' }}
+        className="text-sm text-indigo-300 hover:text-indigo-200"
+      >
+        ← Back to search
+      </Link>
+      <div className="mt-4">
+        {game.isPending && (
+          <p role="status" className="text-slate-400">
+            Loading…
+          </p>
+        )}
+        {game.isError && <ErrorMessage>{getErrorMessage(game.error)}</ErrorMessage>}
+        {game.data && <Details game={game.data} />}
+      </div>
+    </>
+  )
+}
+
+function Details({ game }: { game: GameDetails }) {
+  return (
+    <article>
+      {game.image_url && (
+        <img src={game.image_url} alt="" className="h-56 w-full rounded-xl object-cover sm:h-80" />
+      )}
+      <h1 className="mt-6 text-3xl font-bold">{game.name}</h1>
+      {game.original_name && <p className="mt-1 text-slate-400">{game.original_name}</p>}
+
+      <dl className="mt-6 grid gap-x-8 gap-y-4 sm:grid-cols-2">
+        <Fact label="Metacritic">
+          {game.metacritic === null ? 'No score' : <MetacriticScore score={game.metacritic} />}
+        </Fact>
+        <Fact label="RAWG user score">
+          {game.rawg_rating === null
+            ? 'No ratings'
+            : `${game.rawg_rating.toFixed(1)} out of 5 (${game.rawg_rating_count.toLocaleString()} ratings)`}
+        </Fact>
+        <Fact label="Developers">{formatList(game.developers)}</Fact>
+        <Fact label="Publishers">{formatList(game.publishers)}</Fact>
+        <Fact label="Platforms">{formatList(game.platforms)}</Fact>
+        <Fact label="Genres">{formatList(game.genres)}</Fact>
+        <Fact label="Released">{formatDate(game.released)}</Fact>
+      </dl>
+
+      {game.description && (
+        <section className="mt-8">
+          <h2 className="text-xl font-semibold">About</h2>
+          <p className="mt-2 max-w-prose whitespace-pre-line text-slate-300">{game.description}</p>
+        </section>
+      )}
+
+      <p className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+        {game.website && <ExternalLink href={game.website}>Official website</ExternalLink>}
+        <ExternalLink href={game.rawg_url}>View on RAWG</ExternalLink>
+      </p>
+    </article>
+  )
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="text-sm text-slate-400">{label}</dt>
+      <dd className="mt-0.5">{children}</dd>
+    </div>
+  )
+}
+
+function ExternalLink({ href, children }: { href: string; children: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="text-indigo-300 hover:text-indigo-200"
+    >
+      {children}
+    </a>
+  )
+}

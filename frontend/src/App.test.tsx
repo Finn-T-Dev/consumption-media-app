@@ -1,26 +1,9 @@
-import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import App from './App'
-import { createQueryClient } from './auth/session'
 import { alice, installFakeBackend } from './test/fakeBackend'
+import { renderApp, type TestUser } from './test/renderApp'
 
 const NEW_PASSWORD = 'a brand new passphrase'
-
-function renderApp(path = '/') {
-  render(
-    <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={[path]}>
-        <App />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  )
-  return userEvent.setup()
-}
-
-type TestUser = ReturnType<typeof userEvent.setup>
 
 async function logIn(user: TestUser, password = 'correct password') {
   await user.type(await screen.findByLabelText('Username'), 'alice')
@@ -39,7 +22,7 @@ async function fillInNewPassword(
   await user.click(screen.getByRole('button', { name: 'Save password' }))
 }
 
-const findHome = () => screen.findByRole('heading', { name: 'Welcome, alice' })
+const findHome = () => screen.findByRole('searchbox', { name: 'Search for a game' })
 
 describe('logging in and out', () => {
   it('asks for a login, then shows the home page', async () => {
