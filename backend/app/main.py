@@ -3,11 +3,12 @@
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-from app.api import auth, games
+from app.api import auth, games, reviews
 
 app = FastAPI(title="Game Review API")
 app.include_router(auth.router)
 app.include_router(games.router)
+app.include_router(reviews.router)
 
 
 class HealthResponse(BaseModel):

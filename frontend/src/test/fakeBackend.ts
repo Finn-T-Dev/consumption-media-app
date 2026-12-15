@@ -1,6 +1,7 @@
 import { vi } from 'vitest'
 import type { User } from '../api/auth'
 import type { GameDetails, GameFilters } from '../api/games'
+import type { Category, Review, ReviewRequest } from '../api/reviews'
 
 export const alice: User = {
   id: 1,
@@ -33,6 +34,28 @@ const filters: GameFilters = {
   genres: [{ id: 4, name: 'Action' }],
 }
 
+const categories: Category[] = [
+  { key: 'gameplay', label: 'Gameplay' },
+  { key: 'overall', label: 'Overall' },
+]
+
+export function makeReview(changes: Partial<Review> = {}): Review {
+  return {
+    id: 1,
+    user_id: 2,
+    username: 'bob',
+    would_recommend: true,
+    hours_played: 40,
+    scores: {
+      gameplay: { score: 9, text: 'Great fun.' },
+      overall: { score: 8, text: '' },
+    },
+    created_at: '2026-12-01T12:00:00Z',
+    updated_at: '2026-12-01T12:00:00Z',
+    ...changes,
+  }
+}
+
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status })
 }
@@ -54,11 +77,13 @@ export function installFakeBackend(options: { account?: User; loggedIn?: boolean
     games: [hades],
     totalGames: 1,
     searches: [] as string[],
+    reviews: [] as Review[],
+    failNextSave: false,
   }
 
   const fakeFetch = async (url: string, init?: RequestInit): Promise<Response> => {
-    const body: Record<string, string> =
-      typeof init?.body === 'string' ? JSON.parse(init.body) : {}
+    const rawBody = typeof init?.body === 'string' ? init.body : '{}'
+    const body: Record<string, string> = JSON.parse(rawBody)
 
     const [path, queryString = ''] = url.split('?')
 
@@ -83,6 +108,32 @@ export function installFakeBackend(options: { account?: User; loggedIn?: boolean
         return json(200, filters)
       case `GET /api/v1/games/${hades.id}`:
         return json(200, hades)
+      case `GET /api/v1/games/${hades.id}/reviews`: {
+        const overall = backend.reviews.map((review) => review.scores.overall.score)
+        const sum = overall.reduce((total, score) => total + score, 0)
+        return json(200, {
+          categories,
+          average_score: overall.length > 0 ? sum / overall.length : null,
+          reviews: backend.reviews,
+        })
+      }
+      case `PUT /api/v1/games/${hades.id}/review`: {
+        if (backend.failNextSave) {
+          backend.failNextSave = false
+          return error(502, 'game_database_unavailable', "The game database isn't responding.")
+        }
+        const saved = makeReview({
+          ...(JSON.parse(rawBody) as ReviewRequest),
+          id: 100,
+          user_id: account.id,
+          username: account.username,
+        })
+        backend.reviews = [saved, ...backend.reviews.filter((r) => r.user_id !== account.id)]
+        return json(200, saved)
+      }
+      case `DELETE /api/v1/games/${hades.id}/review`:
+        backend.reviews = backend.reviews.filter((review) => review.user_id !== account.id)
+        return new Response(null, { status: 204 })
       case 'GET /api/v1/games/999':
         return error(404, 'game_not_found', "We couldn't find that game.")
       case 'POST /api/v1/auth/login':

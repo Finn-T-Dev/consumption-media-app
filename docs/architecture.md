@@ -131,8 +131,8 @@ Endpoints say who may call them through the type of their `user` parameter:
   without it, a new user could never reach the page that lets them continue.
 
 ```python
-@router.post("/api/v1/reviews")
-def create_review(user: ReadyUser, ...) -> ...:
+@router.put("/review")
+def save_my_review(user: ReadyUser, ...) -> ...:
 ```
 
 If a whole group of endpoints needs a login but not the user's details, put the check on the
@@ -163,6 +163,7 @@ slow, but nothing yet stops someone from continuing to guess.
 | `api/` | The only code that calls the backend. `client.ts` wraps `fetch`; `auth.ts` has one function per endpoint, with types mirroring the Pydantic schemas. |
 | `auth/` | Who is logged in: the shared query, login/logout hooks and route guards. |
 | `games/` | Everything about finding games: the search form, result cards and data hooks. |
+| `reviews/` | The review list, cards and form. |
 | `pages/` | One component per URL. |
 | `components/` | Reusable pieces with no knowledge of a particular page. |
 | `App.tsx` | The map from URLs to pages. |
@@ -284,9 +285,81 @@ If that becomes a problem, the next step is a cache on the backend.
 
 ### Two kinds of user score
 
-The game page shows RAWG users' average, out of 5. Once reviews exist it will also show the
-average from *this* site's users, out of 10. They're labelled separately because they come
+The game page shows the average from *this* site's users, out of 10, and RAWG users'
+average, out of 5. They're labelled separately because they come
 from different people on different scales.
+
+## How reviews work
+
+Each person can write **one review per game** and edit it whenever they like. That keeps the
+average fair: nobody counts twice.
+
+### The tables
+
+```
+users ──┐
+        ├──< reviews ──< review_scores
+media_items ──┘
+("──<" means "has many")
+```
+
+| Table | One row is... | Main columns |
+|---|---|---|
+| `media_items` | something that has been reviewed | `media_type`, `external_id` (RAWG's ID), `title`, `image_url` |
+| `reviews` | one person's review of one item | `user_id`, `media_item_id`, `would_recommend`, `hours_played` |
+| `review_scores` | one category of one review | `review_id`, `category`, `score`, `text` |
+
+**Why give scores their own table?** The obvious design is a column per rating:
+`gameplay_score`, `gameplay_text`, `audio_score`... But a book has no gameplay, so every new
+media type would add columns that are empty for everything else. With one *row* per category,
+new categories need no change to the tables. The categories for each media type are listed in
+`app/media.py`, and the API sends that list to the frontend, which builds its form from it.
+
+**Why a `media_items` table, when RAWG has the games?** Reviews point at "a media item", not
+"a game", which is what lets films and books join later. We only store items that have been
+reviewed, plus their title and cover, so a "my reviews" page won't need to call RAWG.
+
+### Let the database enforce the rules
+
+The code checks its input, but the database has the final say:
+
+- A **unique constraint** on (`user_id`, `media_item_id`) makes a second review impossible.
+- **Check constraints** only allow scores from 0 to 10 in steps of 0.5.
+- **Foreign keys** mean a review can't belong to a missing user or game.
+
+Code can have bugs and gets rewritten. Constraints protect the data regardless.
+
+### The endpoints
+
+| Endpoint (under `/api/v1/games/{id}`) | Job |
+|---|---|
+| `GET /reviews` | Everyone's reviews, the average and the list of categories. |
+| `PUT /review` | Write *or* edit your own review. |
+| `DELETE /review` | Delete your own review. |
+
+**Why `PUT` for both?** `PUT` means "make it look like this". Sending it twice has the same
+result as sending it once, so a double-click or a retry is harmless. It also means the
+frontend needs only one save function.
+
+**Nobody can edit someone else's review**, because there's no way to ask for it. The
+address doesn't include a review ID or user ID; the server takes "whose" from the session.
+
+**What if two saves arrive together?** Both might see "no review yet" and both try to create
+one. `save_review` locks the game's row in `media_items` first, so they take turns: the
+first creates the review and the second edits it.
+
+### Average user score
+
+It's the average of everyone's **Overall** rating, rather than of all five categories,
+because Overall is the reviewer's own verdict. It's worked out from the reviews each time
+instead of being stored, so it can never be out of date.
+
+| File | Job |
+|---|---|
+| `backend/app/media.py` | Media types and their rating categories. |
+| `backend/app/reviews.py` | Finding, saving and deleting reviews of any media type. |
+| `backend/app/api/reviews.py` | The endpoints for games. |
+| `frontend/src/reviews/` | The review list, cards and form. |
 
 ## How the database code fits together
 
@@ -309,7 +382,7 @@ predictable state.
 
 ## Designed for more media types later
 
-Games come from RAWG today; TV, movies and books will come from other APIs later. The plan:
+Games come from RAWG today; TV, movies and books will come from other APIs later:
 
 - A generic **media item** concept (`media_type` = game / movie / tv / book, plus the
   external provider's ID), so reviews point at "a media item", not specifically "a game".
@@ -317,5 +390,7 @@ Games come from RAWG today; TV, movies and books will come from other APIs later
   each offering `search` and `get_details`, so adding a media type means adding a provider,
   not rewriting the review system. We'll write down a formal shared interface when the second
   provider arrives, because with only one we'd be guessing what they have in common.
-- Review categories are currently game-specific (Gameplay, Systems Design, …); they'll be
-  defined per media type so a book can have different categories.
+- **Review categories are defined per media type** in `app/media.py`, so a book can have
+  different ones from a game.
+- Still specific to games: the `hours_played` column (optional, so it can stay empty) and the
+  review endpoints, which would get an equivalent for each new type.

@@ -6,6 +6,8 @@ import { ErrorMessage } from '../components/ErrorMessage'
 import { MetacriticScore } from '../components/MetacriticScore'
 import { formatDate, formatList } from '../games/format'
 import { useGame } from '../games/hooks'
+import { useGameReviews } from '../reviews/hooks'
+import { ReviewSection } from '../reviews/ReviewSection'
 import { NotFoundPage } from './NotFoundPage'
 
 export function GamePage() {
@@ -53,6 +55,9 @@ function Details({ game }: { game: GameDetails }) {
         <Fact label="Metacritic">
           {game.metacritic === null ? 'No score' : <MetacriticScore score={game.metacritic} />}
         </Fact>
+        <Fact label="Our users' score">
+          <OurScore gameId={game.id} />
+        </Fact>
         <Fact label="RAWG user score">
           {game.rawg_rating === null
             ? 'No ratings'
@@ -76,8 +81,19 @@ function Details({ game }: { game: GameDetails }) {
         {game.website && <ExternalLink href={game.website}>Official website</ExternalLink>}
         <ExternalLink href={game.rawg_url}>View on RAWG</ExternalLink>
       </p>
+
+      <ReviewSection gameId={game.id} />
     </article>
   )
+}
+
+/** Uses the same cached request as ReviewSection, so this doesn't fetch anything twice. */
+function OurScore({ gameId }: { gameId: number }) {
+  const { data, isError } = useGameReviews(gameId)
+  if (!data) return isError ? 'Unavailable' : 'Loading…'
+  if (data.average_score === null) return 'No reviews yet'
+  const count = data.reviews.length
+  return `${data.average_score} out of 10 (${count} ${count === 1 ? 'review' : 'reviews'})`
 }
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {

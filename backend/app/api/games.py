@@ -20,6 +20,7 @@ from app.schemas.games import (
 router = APIRouter(prefix="/api/v1/games", tags=["games"], dependencies=[Depends(get_ready_user)])
 
 Rawg = Annotated[RawgClient, Depends(get_rawg_client)]
+GameId = Annotated[int, Path(ge=1)]
 Year = Annotated[int | None, Query(ge=1950, le=2100)]
 
 
@@ -29,6 +30,18 @@ def _provider_down() -> HTTPException:
         "game_database_unavailable",
         "The game database isn't responding. Please try again later.",
     )
+
+
+def load_game(rawg: RawgClient, game_id: int) -> GameDetails:
+    """Fetch a game from RAWG, turning any failure into an HTTP error."""
+    try:
+        return rawg.get_details(game_id)
+    except ProviderNotFoundError:
+        raise api_error(
+            status.HTTP_404_NOT_FOUND, "game_not_found", "We couldn't find that game."
+        ) from None
+    except ProviderError:
+        raise _provider_down() from None
 
 
 @router.get("", response_model=GameSearchResponse)
@@ -76,12 +89,5 @@ def game_filters() -> GameFilters:
 
 
 @router.get("/{game_id}", response_model=GameDetails)
-def game_details(game_id: Annotated[int, Path(ge=1)], rawg: Rawg) -> GameDetails:
-    try:
-        return rawg.get_details(game_id)
-    except ProviderNotFoundError:
-        raise api_error(
-            status.HTTP_404_NOT_FOUND, "game_not_found", "We couldn't find that game."
-        ) from None
-    except ProviderError:
-        raise _provider_down() from None
+def game_details(game_id: GameId, rawg: Rawg) -> GameDetails:
+    return load_game(rawg, game_id)
