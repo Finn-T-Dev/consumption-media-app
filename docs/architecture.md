@@ -75,6 +75,7 @@ GET /me      (browser attaches the cookie by itself)
 | `app/security.py` | Password hashing and token signing. Knows nothing about HTTP or the database. |
 | `app/api/deps.py` | Works out who is making a request, and whether they're allowed to. |
 | `app/api/auth.py` | The endpoints above. |
+| `app/login_limit.py` | Counts failed logins and decides when to refuse more. |
 | `app/api/errors.py` | Gives every error we raise the same shape. |
 | `app/schemas/auth.py` | Request and response shapes. `UserResponse` lists what may leave the server, so the password hash can't slip out. |
 
@@ -153,8 +154,48 @@ call the API directly.
 - **A wrong current password gives 400, not 401.** The frontend can then treat 401 as
   "your session has ended" every time.
 
-**Still to do before going public:** limit repeated login attempts. Argon2 makes each guess
-slow, but nothing yet stops someone from continuing to guess.
+### Limiting failed logins
+
+Argon2 makes each guess slow, but a patient attacker could still leave a script running. So
+failures are counted over the last 15 minutes, and there are two limits:
+
+| Limit | Stops |
+|---|---|
+| 5 failures for one username from one address | Guessing one person's password. |
+| 20 failures from one address, across all usernames | Trying a few common passwords on lots of usernames. |
+
+Past a limit, the server answers `429 Too Many Requests` without checking the password, and
+says how long to wait. People who are already logged in aren't affected.
+
+**Why not simply lock the account?** Then anyone who knows your username could keep you
+locked out by typing wrong passwords on purpose. Counting per address means they only block
+themselves. The trade-off is that someone with many addresses gets five guesses from each.
+That's acceptable here because passwords are at least 12 characters.
+
+**Why a database table?** A counter in memory would be simpler, but it would reset whenever
+the server restarts, and each copy of the server would keep its own count. In
+`login_attempts`, one row is one failure. Rows are deleted after a successful login, which
+also clears out everybody's expired ones.
+
+**Why count the attempt *before* checking the password?** Imagine 100 guesses arriving at
+once. If each were counted afterwards, all 100 would see "no failures yet" and get in. So
+`start_attempt` records a failure first, and a correct password removes it. Attempts from
+one address also take turns to be counted, using a PostgreSQL *advisory lock* (a lock on a
+number we choose, rather than on a row).
+
+**Smaller details**
+
+- Unknown usernames are counted too, so being blocked doesn't reveal who has an account.
+- Retrying while blocked doesn't make the wait longer.
+- An IPv6 connection usually comes with a huge block of addresses, so we count the whole
+  block (a "/64") as one.
+- `reset-password` lifts the username limit for that person.
+
+**When deploying:** behind a reverse proxy, every request seems to come from the proxy, so
+everyone would share one limit. The proxy must put the visitor's real address in the
+`X-Forwarded-For` header, replacing anything the visitor sent. Uvicorn must also be told to
+trust that proxy, and only that proxy, with `--forwarded-allow-ips`. If it trusted everyone,
+attackers could invent a new address for every guess.
 
 ## How the frontend fits together
 

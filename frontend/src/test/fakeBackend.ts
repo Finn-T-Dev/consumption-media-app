@@ -79,6 +79,7 @@ export function installFakeBackend(options: { account?: User; loggedIn?: boolean
     searches: [] as string[],
     reviews: [] as Review[],
     failNextSave: false,
+    loginBlocked: false,
   }
 
   const fakeFetch = async (url: string, init?: RequestInit): Promise<Response> => {
@@ -153,6 +154,9 @@ export function installFakeBackend(options: { account?: User; loggedIn?: boolean
       case 'GET /api/v1/games/999':
         return error(404, 'game_not_found', "We couldn't find that game.")
       case 'POST /api/v1/auth/login':
+        if (backend.loginBlocked) {
+          return error(429, 'too_many_attempts', 'Too many failed logins. Try again later.')
+        }
         if (body.username !== account.username || body.password !== backend.password) {
           return error(401, 'invalid_credentials', 'Incorrect username or password.')
         }

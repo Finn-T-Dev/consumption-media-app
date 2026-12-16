@@ -40,6 +40,14 @@ describe('logging in and out', () => {
     expect(screen.getByLabelText('Username')).toHaveValue('alice')
   })
 
+  it('explains when there have been too many failed logins', async () => {
+    const backend = installFakeBackend()
+    backend.loginBlocked = true
+    const user = renderApp()
+    await logIn(user)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many failed logins.')
+  })
+
   it('returns to the page that was asked for', async () => {
     installFakeBackend()
     const user = renderApp('/change-password')

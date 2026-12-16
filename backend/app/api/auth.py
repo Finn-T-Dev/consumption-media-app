@@ -3,12 +3,20 @@
 There is deliberately no sign-up endpoint; see app/cli.py.
 """
 
-from fastapi import APIRouter, Response, status
+import math
+
+from fastapi import APIRouter, Request, Response, status
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
 from app.api.errors import api_error
 from app.config import get_settings
+from app.login_limit import (
+    TooManyAttempts,
+    clear_attempts,
+    normalise_address,
+    start_attempt,
+)
 from app.models import User
 from app.schemas.auth import ChangePasswordRequest, LoginRequest, UserResponse
 from app.security import (
@@ -41,8 +49,23 @@ def _set_session_cookie(response: Response, user: User) -> None:
 
 
 @router.post("/login", response_model=UserResponse)
-def login(body: LoginRequest, response: Response, db: DbSession) -> User:
-    user = db.scalar(select(User).where(User.username == normalise_identifier(body.username)))
+def login(body: LoginRequest, request: Request, response: Response, db: DbSession) -> User:
+    username = normalise_identifier(body.username)
+    address = normalise_address(request.client.host if request.client else "unknown")
+    try:
+        start_attempt(db, username, address)
+    except TooManyAttempts as exc:
+        seconds = math.ceil(exc.retry_after.total_seconds())
+        minutes = math.ceil(seconds / 60)
+        raise api_error(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "too_many_attempts",
+            "Too many failed logins. "
+            f"Please try again in {minutes} minute{'' if minutes == 1 else 's'}.",
+            headers={"Retry-After": str(seconds)},
+        ) from exc
+
+    user = db.scalar(select(User).where(User.username == username))
     # Always do the slow hash check, even for unknown usernames. Otherwise a fast
     # rejection would reveal which usernames exist.
     password_ok = verify_password(
@@ -54,6 +77,8 @@ def login(body: LoginRequest, response: Response, db: DbSession) -> User:
             "invalid_credentials",
             "Incorrect username or password.",
         )
+    clear_attempts(db, username, address)
+    db.commit()
     _set_session_cookie(response, user)
     return user
 

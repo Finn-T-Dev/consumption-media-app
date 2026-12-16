@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.login_limit import clear_attempts
 from app.models import User
 from app.security import generate_temporary_password, hash_password, normalise_identifier
 
@@ -63,6 +64,7 @@ def reset_password(session: Session, username: str) -> str:
     temp_password = generate_temporary_password()
     user.password_hash = hash_password(temp_password)
     user.must_change_password = True
+    clear_attempts(session, user.username)  # they may have locked themselves out
     session.commit()
     return temp_password
 
