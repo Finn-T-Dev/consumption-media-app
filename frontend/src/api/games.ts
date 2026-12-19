@@ -1,4 +1,5 @@
 import { request } from './client'
+import { searchPath, type FilterOption, type SearchResponse } from './search'
 
 /* These mirror backend/app/schemas/games.py. */
 
@@ -12,14 +13,6 @@ export interface GameSummary {
   metacritic: number | null
 }
 
-export interface GameSearchResponse {
-  items: GameSummary[]
-  total: number
-  page: number
-  page_size: number
-  has_next: boolean
-}
-
 export interface GameDetails extends GameSummary {
   original_name: string | null
   description: string
@@ -31,21 +24,14 @@ export interface GameDetails extends GameSummary {
   rawg_url: string
 }
 
-export interface FilterOption {
-  id: number
-  name: string
-}
-
 export interface GameFilters {
   platforms: FilterOption[]
   genres: FilterOption[]
 }
 
 /** `params` uses the names that GET /api/v1/games accepts (query, platform, sort, page...). */
-export function searchGames(params: URLSearchParams): Promise<GameSearchResponse> {
-  const queryString = params.toString()
-  return request(queryString ? `/games?${queryString}` : '/games')
-}
+export const searchGames = (params: URLSearchParams) =>
+  request<SearchResponse<GameSummary>>(searchPath('/games', params))
 
 export const getGameFilters = () => request<GameFilters>('/games/filters')
 

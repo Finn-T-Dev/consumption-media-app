@@ -1,12 +1,13 @@
 import { Link } from 'react-router'
 import { getErrorMessage } from '../api/client'
-import type { MyReview } from '../api/reviews'
+import { mediaPath, type MediaType, type MyReview } from '../api/reviews'
 import { ErrorMessage } from '../components/ErrorMessage'
-import type { BackLink } from '../games/backLink'
-import { formatDay } from '../games/format'
+import type { BackLink } from '../media/backLink'
 import { useMyReviews } from '../reviews/hooks'
+import { summarise } from '../reviews/summary'
 
 const BACK_HERE: BackLink = { to: '/my-reviews', label: 'Back to my reviews' }
+const TYPE_LABELS: Record<MediaType, string> = { game: 'Game', movie: 'Movie' }
 
 export function MyReviewsPage() {
   const { data: reviews, error } = useMyReviews()
@@ -24,10 +25,15 @@ export function MyReviewsPage() {
           ))}
         {reviews?.length === 0 && (
           <p className="text-slate-400">
-            You haven't reviewed anything yet.{' '}
+            You haven't reviewed anything yet. Find a{' '}
             <Link to="/" className="text-indigo-300 hover:text-indigo-200">
-              Find a game to review
-            </Link>
+              game
+            </Link>{' '}
+            or a{' '}
+            <Link to="/movies" className="text-indigo-300 hover:text-indigo-200">
+              movie
+            </Link>{' '}
+            to review.
           </p>
         )}
         {reviews && reviews.length > 0 && (
@@ -54,7 +60,7 @@ function ReviewRow({ review }: { review: MyReview }) {
         <h2 className="font-semibold">
           {/* after:inset-0 stretches the link over the whole row. */}
           <Link
-            to={`/games/${review.media_id}`}
+            to={mediaPath({ type: review.media_type, id: review.media_id })}
             state={BACK_HERE}
             className="outline-none after:absolute after:inset-0"
           >
@@ -62,8 +68,7 @@ function ReviewRow({ review }: { review: MyReview }) {
           </Link>
         </h2>
         <p className="mt-1 text-sm text-slate-400">
-          {formatDay(review.updated_at)}
-          {review.hours_played !== null && ` · ${review.hours_played.toLocaleString()} hours played`}
+          {TYPE_LABELS[review.media_type]} · {summarise(review)}
         </p>
         <p className={`text-sm ${review.would_recommend ? 'text-green-300' : 'text-red-300'}`}>
           {review.would_recommend ? 'Recommended' : 'Not recommended'}

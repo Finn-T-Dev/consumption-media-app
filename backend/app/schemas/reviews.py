@@ -1,24 +1,50 @@
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field
 
 from app.media import MediaType
 
 
+def _tidy(value: str) -> str:
+    return value.replace("\x00", "").strip()  # Postgres text can't hold null characters
+
+
+def _round_hours(hours: float | None) -> float | None:
+    return None if hours is None else round(hours, 1)
+
+
+Comment = Annotated[str, Field(max_length=5000), AfterValidator(_tidy)]
+
+
 class CategoryScore(BaseModel):
     score: float = Field(ge=0, le=10, multiple_of=0.5, allow_inf_nan=False)
-    text: str = Field(default="", max_length=5000)
-
-    @field_validator("text")
-    @classmethod
-    def tidy(cls, value: str) -> str:
-        return value.replace("\x00", "").strip()  # Postgres text can't hold null characters
+    text: Comment = ""
 
 
 class ReviewRequest(BaseModel):
+    """What every review has. Each media type adds its own fields in a subclass.
+
+    An added field must have the same name as its column in app/models/review.py.
+    """
+
     would_recommend: bool
-    hours_played: float | None = Field(default=None, ge=0, le=100_000, allow_inf_nan=False)
     scores: dict[str, CategoryScore]  # by category key; must cover every category
+
+    def extra_fields(self) -> dict[str, object]:
+        """The fields that a subclass added, ready to copy onto a Review."""
+        return self.model_dump(exclude=set(ReviewRequest.model_fields))
+
+
+class GameReviewRequest(ReviewRequest):
+    hours_played: Annotated[
+        float | None, Field(ge=0, le=100_000, allow_inf_nan=False), AfterValidator(_round_hours)
+    ] = None
+
+
+class MovieReviewRequest(ReviewRequest):
+    first_watch: bool
+    watch_reason: Comment = ""
 
 
 class ReviewResponse(BaseModel):
@@ -26,7 +52,9 @@ class ReviewResponse(BaseModel):
     user_id: int
     username: str
     would_recommend: bool
-    hours_played: float | None
+    hours_played: float | None  # null unless it's a game
+    first_watch: bool | None  # null unless it's a movie
+    watch_reason: str | None  # null unless it's a movie
     scores: dict[str, CategoryScore]
     created_at: datetime
     updated_at: datetime
@@ -42,6 +70,7 @@ class MyReviewResponse(BaseModel):
     overall_score: float
     would_recommend: bool
     hours_played: float | None
+    first_watch: bool | None
     updated_at: datetime
 
 

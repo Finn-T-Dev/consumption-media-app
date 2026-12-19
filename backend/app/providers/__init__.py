@@ -1,7 +1,7 @@
 """Clients for external media databases: one module per service.
 
 They translate each service's data into our own schemas, so nothing else in the app
-depends on how RAWG (or a future TV/film/book service) names things.
+depends on how RAWG or TMDB (or a future TV or book service) names things.
 """
 
 

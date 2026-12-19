@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 os.environ["JWT_SECRET"] = "test-only-secret-that-is-long-enough"
 os.environ["COOKIE_SECURE"] = "true"
 os.environ["RAWG_API_KEY"] = "test-rawg-key"  # so a test can never use the real quota
+os.environ["TMDB_API_KEY"] = "test-tmdb-key"
 
 from app.config import get_settings
 from app.db import Base, get_db

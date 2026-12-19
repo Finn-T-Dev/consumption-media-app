@@ -2,19 +2,14 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from fastapi import APIRouter, Depends, Path, Query
 
 from app.api.deps import get_ready_user
-from app.api.errors import api_error
-from app.providers import ProviderError, ProviderNotFoundError
+from app.api.errors import check_year_range, media_not_found, page_not_found, provider_errors
+from app.media import MediaType
 from app.providers.rawg import FILTERS, RawgClient, get_rawg_client
-from app.schemas.games import (
-    GameDetails,
-    GameFilters,
-    GameSearch,
-    GameSearchResponse,
-    GameSort,
-)
+from app.schemas.games import GameDetails, GameFilters, GameSearch, GameSort, GameSummary
+from app.schemas.search import SearchResponse
 
 # The login check is on the router, so it can't be forgotten on a new endpoint.
 router = APIRouter(prefix="/api/v1/games", tags=["games"], dependencies=[Depends(get_ready_user)])
@@ -24,27 +19,13 @@ GameId = Annotated[int, Path(ge=1)]
 Year = Annotated[int | None, Query(ge=1950, le=2100)]
 
 
-def _provider_down() -> HTTPException:
-    return api_error(
-        status.HTTP_502_BAD_GATEWAY,
-        "game_database_unavailable",
-        "The game database isn't responding. Please try again later.",
-    )
-
-
 def load_game(rawg: RawgClient, game_id: int) -> GameDetails:
     """Fetch a game from RAWG, turning any failure into an HTTP error."""
-    try:
+    with provider_errors(MediaType.GAME, not_found=media_not_found(MediaType.GAME)):
         return rawg.get_details(game_id)
-    except ProviderNotFoundError:
-        raise api_error(
-            status.HTTP_404_NOT_FOUND, "game_not_found", "We couldn't find that game."
-        ) from None
-    except ProviderError:
-        raise _provider_down() from None
 
 
-@router.get("", response_model=GameSearchResponse)
+@router.get("", response_model=SearchResponse[GameSummary])
 def search_games(
     rawg: Rawg,
     query: Annotated[str, Query(max_length=100)] = "",
@@ -55,13 +36,8 @@ def search_games(
     min_metacritic: Annotated[int | None, Query(ge=0, le=100)] = None,
     sort: GameSort = GameSort.RELEVANCE,
     page: Annotated[int, Query(ge=1)] = 1,
-) -> GameSearchResponse:
-    if year_from and year_to and year_from > year_to:
-        raise api_error(
-            status.HTTP_400_BAD_REQUEST,
-            "invalid_year_range",
-            'The "from" year must not be after the "to" year.',
-        )
+) -> SearchResponse[GameSummary]:
+    check_year_range(year_from, year_to)
     search = GameSearch(
         query=query.strip(),
         platform=platform,
@@ -72,14 +48,8 @@ def search_games(
         sort=sort,
         page=page,
     )
-    try:
+    with provider_errors(MediaType.GAME, not_found=page_not_found()):
         return rawg.search(search)
-    except ProviderNotFoundError:
-        raise api_error(
-            status.HTTP_404_NOT_FOUND, "page_not_found", "There are no results on this page."
-        ) from None
-    except ProviderError:
-        raise _provider_down() from None
 
 
 @router.get("/filters", response_model=GameFilters)

@@ -2,6 +2,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel
 
+from app.schemas.search import FilterOption
+
 
 class GameSort(StrEnum):
     RELEVANCE = "relevance"
@@ -36,14 +38,6 @@ class GameSummary(BaseModel):
     metacritic: int | None  # 0-100
 
 
-class GameSearchResponse(BaseModel):
-    items: list[GameSummary]
-    total: int
-    page: int
-    page_size: int
-    has_next: bool
-
-
 class GameDetails(GameSummary):
     original_name: str | None  # only when it differs from `name`
     description: str
@@ -53,11 +47,6 @@ class GameDetails(GameSummary):
     rawg_rating: float | None  # RAWG users' average, 0-5
     rawg_rating_count: int
     rawg_url: str
-
-
-class FilterOption(BaseModel):
-    id: int
-    name: str
 
 
 class GameFilters(BaseModel):

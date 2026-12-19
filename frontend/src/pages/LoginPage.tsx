@@ -28,7 +28,7 @@ export function LoginPage() {
   }
 
   return (
-    <CenteredCard title="Game Reviews">
+    <CenteredCard title="Media Reviews">
       <form onSubmit={handleSubmit} className="space-y-4">
         <TextField
           label="Username"

@@ -1,6 +1,5 @@
 """Game endpoints, tested end to end except that RAWG's replies are canned."""
 
-import json
 import logging
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
@@ -14,6 +13,7 @@ from app.api.deps import get_current_user
 from app.main import app
 from app.models import User
 from app.providers.rawg import RawgClient, get_rawg_client
+from tests.fakes import FakeService
 
 API_KEY = "secret-rawg-key"
 
@@ -39,30 +39,10 @@ HADES_DETAILS = HADES | {
 }
 
 
-class FakeRawg:
-    """Stands in for RAWG's server: set `reply`, then inspect `request`."""
-
-    def __init__(self) -> None:
-        self.reply: Callable[[], httpx.Response] = lambda: httpx.Response(500)
-        self.request: httpx.Request | None = None
-
-    def returns(self, body: object, status: int = 200) -> None:
-        self.reply = lambda: httpx.Response(status, content=json.dumps(body))
-
-    def handle(self, request: httpx.Request) -> httpx.Response:
-        self.request = request
-        return self.reply()
-
-    @property
-    def params(self) -> dict[str, str]:
-        assert self.request is not None
-        return dict(self.request.url.params)
-
-
 @pytest.fixture
-def rawg(client: TestClient) -> Iterator[FakeRawg]:
+def rawg(client: TestClient) -> Iterator[FakeService]:
     """A fake RAWG, plus a logged-in user. `client` clears the overrides afterwards."""
-    fake = FakeRawg()
+    fake = FakeService()
     rawg_client = RawgClient(API_KEY, transport=httpx.MockTransport(fake.handle))
     app.dependency_overrides[get_rawg_client] = lambda: rawg_client
     app.dependency_overrides[get_current_user] = lambda: User(
@@ -76,7 +56,7 @@ def test_requires_login(client: TestClient, path: str) -> None:
     assert client.get(f"/api/v1/games{path}").status_code == 401
 
 
-def test_search_translates_results(client: TestClient, rawg: FakeRawg) -> None:
+def test_search_translates_results(client: TestClient, rawg: FakeService) -> None:
     rawg.returns({"count": 41, "next": "https://api.rawg.io/...", "results": [HADES]})
     response = client.get("/api/v1/games", params={"query": " hades "})
     assert response.status_code == 200
@@ -94,13 +74,13 @@ def test_search_translates_results(client: TestClient, rawg: FakeRawg) -> None:
         ],
         "total": 41,
         "page": 1,
-        "page_size": 20,
+        "page_count": 3,
         "has_next": True,
     }
     assert rawg.params == {"search": "hades", "page": "1", "page_size": "20", "key": API_KEY}
 
 
-def test_search_passes_on_filters(client: TestClient, rawg: FakeRawg) -> None:
+def test_search_passes_on_filters(client: TestClient, rawg: FakeService) -> None:
     rawg.returns({"count": 0, "next": None, "results": []})
     response = client.get(
         "/api/v1/games",
@@ -129,13 +109,13 @@ def test_search_passes_on_filters(client: TestClient, rawg: FakeRawg) -> None:
     assert expected.items() <= rawg.params.items()
 
 
-def test_newest_leaves_out_unreleased_games(client: TestClient, rawg: FakeRawg) -> None:
+def test_newest_leaves_out_unreleased_games(client: TestClient, rawg: FakeService) -> None:
     rawg.returns({"count": 0, "next": None, "results": []})
     client.get("/api/v1/games", params={"sort": "newest"})
     assert rawg.params["dates"] == f"1950-01-01,{datetime.now(UTC).date().isoformat()}"
 
 
-def test_search_handles_sparse_games(client: TestClient, rawg: FakeRawg) -> None:
+def test_search_handles_sparse_games(client: TestClient, rawg: FakeService) -> None:
     sparse = {"id": 1, "slug": "x", "name": "X", "genres": None, "metacritic": None}
     rawg.returns({"count": 1, "next": None, "results": [sparse]})
     [item] = client.get("/api/v1/games").json()["items"]
@@ -143,7 +123,7 @@ def test_search_handles_sparse_games(client: TestClient, rawg: FakeRawg) -> None
     assert item["released"] is item["image_url"] is item["metacritic"] is None
 
 
-def test_search_rejects_bad_input(client: TestClient, rawg: FakeRawg) -> None:
+def test_search_rejects_bad_input(client: TestClient, rawg: FakeService) -> None:
     backwards = client.get("/api/v1/games", params={"year_from": 2020, "year_to": 2010})
     assert backwards.status_code == 400
     assert backwards.json()["detail"]["code"] == "invalid_year_range"
@@ -152,7 +132,7 @@ def test_search_rejects_bad_input(client: TestClient, rawg: FakeRawg) -> None:
     assert rawg.request is None  # none of these used up RAWG quota
 
 
-def test_details(client: TestClient, rawg: FakeRawg) -> None:
+def test_details(client: TestClient, rawg: FakeService) -> None:
     rawg.returns(HADES_DETAILS)
     response = client.get("/api/v1/games/274755")
     assert response.status_code == 200
@@ -167,7 +147,9 @@ def test_details(client: TestClient, rawg: FakeRawg) -> None:
     assert game["rawg_url"] == "https://rawg.io/games/hades-2018"
 
 
-def test_details_drops_unsafe_links_and_empty_ratings(client: TestClient, rawg: FakeRawg) -> None:
+def test_details_drops_unsafe_links_and_empty_ratings(
+    client: TestClient, rawg: FakeService
+) -> None:
     rawg.returns(
         HADES_DETAILS | {"website": "javascript:alert(1)", "rating": 0, "ratings_count": 0}
     )
@@ -176,7 +158,7 @@ def test_details_drops_unsafe_links_and_empty_ratings(client: TestClient, rawg: 
     assert game["rawg_rating"] is None
 
 
-def test_not_found(client: TestClient, rawg: FakeRawg) -> None:
+def test_not_found(client: TestClient, rawg: FakeService) -> None:
     rawg.returns({"detail": "Not found."}, status=404)
     game = client.get("/api/v1/games/999")
     assert (game.status_code, game.json()["detail"]["code"]) == (404, "game_not_found")
@@ -198,7 +180,7 @@ def _timeout() -> httpx.Response:
 )
 def test_rawg_problems_give_502_without_leaking_the_key(
     client: TestClient,
-    rawg: FakeRawg,
+    rawg: FakeService,
     caplog: pytest.LogCaptureFixture,
     reply: Callable[[], httpx.Response],
 ) -> None:
@@ -211,7 +193,7 @@ def test_rawg_problems_give_502_without_leaking_the_key(
     assert API_KEY not in response.text + caplog.text
 
 
-def test_filters(client: TestClient, rawg: FakeRawg) -> None:
+def test_filters(client: TestClient, rawg: FakeService) -> None:
     filters = client.get("/api/v1/games/filters").json()
     assert {"id": 7, "name": "Nintendo"} in filters["platforms"]
     assert {"id": 5, "name": "RPG"} in filters["genres"]

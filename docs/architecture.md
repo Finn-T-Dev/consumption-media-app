@@ -8,12 +8,13 @@ Update it whenever a significant decision is made.
 ```
 Browser ──► React app (Vite, :5173) ──/api/*──► FastAPI (:8000) ──► PostgreSQL
                                                     │
-                                                    └──► RAWG API (game data)
+                                                    ├──► RAWG API (game data)
+                                                    └──► TMDB API (movie data)
 ```
 
-- The **frontend** only draws the UI. It never talks to RAWG or the database directly.
+- The **frontend** only draws the UI. It never talks to RAWG, TMDB or the database directly.
 - The **backend** is the single gatekeeper: it checks who you are, talks to RAWG
-  (so the RAWG API key never reaches the browser), and reads/writes the database.
+  and TMDB (so their API keys never reach the browser), and reads/writes the database.
 - In development, Vite *proxies* `/api` requests to the backend, so the frontend can
   use relative URLs and you avoid CORS headaches.
 
@@ -29,7 +30,7 @@ Browser ──► React app (Vite, :5173) ──/api/*──► FastAPI (:8000) 
 | **pydantic-settings** | Config | Reads `.env` into a typed settings object; the app fails fast at startup if a required value is missing. |
 | **argon2-cffi** | Password hashing | Passwords are never stored — only a slow, salted hash. Argon2 is the current recommended algorithm. |
 | **PyJWT** | Login tokens | After login, the server issues a signed token; later requests present it to prove identity without re-sending the password. |
-| **httpx** | HTTP client | Used to call RAWG. Also powers FastAPI's test client. |
+| **httpx** | HTTP client | Used to call RAWG and TMDB. Also powers FastAPI's test client. |
 | **pytest / ruff / mypy** | Quality | Tests, lint + formatting, and static type checking (enforces the "type hints everywhere" rule). |
 
 ## Frontend choices
@@ -203,7 +204,8 @@ attackers could invent a new address for every guess.
 |---|---|
 | `api/` | The only code that calls the backend. `client.ts` wraps `fetch`; `auth.ts` has one function per endpoint, with types mirroring the Pydantic schemas. |
 | `auth/` | Who is logged in: the shared query, login/logout hooks and route guards. |
-| `games/` | Everything about finding games: the search form, result cards and data hooks. |
+| `media/` | What every media type shares: the search form, result cards and details page layout. |
+| `games/`, `movies/` | What's particular to one type: its data hooks, card and search parameters. |
 | `reviews/` | The review list, cards and form. |
 | `pages/` | One component per URL. |
 | `components/` | Reusable pieces with no knowledge of a particular page. |
@@ -250,7 +252,7 @@ In `App.tsx`, pages are nested inside guards that mirror the backend:
 | `RequireLogin` | `CurrentUser` | `/login`, then back to the page you wanted |
 | `RequireOwnPassword` | `ReadyUser` | `/change-password` |
 
-New pages belong inside both, next to `SearchPage`. Guards only decide *what to show*. Anyone
+New pages belong inside both, next to `GameSearchPage`. Guards only decide *what to show*. Anyone
 can edit JavaScript in their own browser, so the backend's checks are the real protection.
 
 A session can also end while you're using the site. Any request may be the one to discover
@@ -266,9 +268,9 @@ all exercised together, and tests survive internal refactoring.
 ## How game search works
 
 ```
-SearchPage ─► useGameSearch ─► GET /api/v1/games ─► RawgClient ─► RAWG
- (URL holds     (remembers       (checks login       (translates
-  the search)    answers)         and input)          both ways)
+GameSearchPage ─► useGameSearch ─► GET /api/v1/games ─► RawgClient ─► RAWG
+   (URL holds       (remembers       (checks login       (translates
+    the search)      answers)         and input)          both ways)
 ```
 
 | Endpoint (under `/api/v1/games`) | Job |
@@ -282,7 +284,7 @@ SearchPage ─► useGameSearch ─► GET /api/v1/games ─► RawgClient ─�
 | `backend/app/providers/rawg.py` | The only file that knows how RAWG names things. |
 | `backend/app/schemas/games.py` | *Our* description of a game. |
 | `backend/app/api/games.py` | The endpoints: checks input and turns failures into tidy errors. |
-| `frontend/src/games/` | The search form, result cards and data hooks. |
+| `frontend/src/games/` | The data hooks and result card. The search form is shared, in `media/`. |
 
 ### Why translate RAWG's data?
 
@@ -330,9 +332,28 @@ The game page shows the average from *this* site's users, out of 10, and RAWG us
 average, out of 5. They're labelled separately because they come
 from different people on different scales.
 
+## How movie search works
+
+The path is the same as for games, with TMDB at the end: `MovieSearchPage` → `useMovieSearch` →
+`GET /api/v1/movies` → `TmdbClient` → TMDB. These are the differences:
+
+- **Text or filters, not both.** TMDB has two separate endpoints. `/search/movie` takes text but
+  no genre, score or sort order. `/discover/movie` takes those but no text. We could fetch many
+  text results and filter them ourselves, but page counts and totals would then be wrong. So the
+  form hides the filters during a text search, and the API answers `400 filters_with_query`
+  instead of quietly ignoring half of what was asked.
+- **TMDB stops at page 500**, so we never link further. It also stops counting at about 20,000
+  results, which is why browsing everything says "20,001 movies".
+- **Some lists need a minimum number of votes.** Otherwise "TMDB score" would start with films
+  rated 10 by one person. Sorting or filtering by score needs 300 votes; "Newest" and "Title"
+  need 10. A text search still finds everything.
+- **We show the wide "backdrop" picture**, falling back to the tall poster, so movies fit the
+  same cards as games.
+- **TMDB requires credit:** its name and a set sentence, which are in the footer.
+
 ## How reviews work
 
-Each person can write **one review per game** and edit it whenever they like. That keeps the
+Each person can write **one review per game or movie** and edit it whenever they like. That keeps the
 average fair: nobody counts twice.
 
 ### The tables
@@ -346,8 +367,8 @@ media_items ──┘
 
 | Table | One row is... | Main columns |
 |---|---|---|
-| `media_items` | something that has been reviewed | `media_type`, `external_id` (RAWG's ID), `title`, `image_url` |
-| `reviews` | one person's review of one item | `user_id`, `media_item_id`, `would_recommend`, `hours_played` |
+| `media_items` | something that has been reviewed | `media_type`, `external_id` (RAWG's or TMDB's ID), `title`, `image_url` |
+| `reviews` | one person's review of one item | `user_id`, `media_item_id`, `would_recommend`, plus `hours_played` (games) or `first_watch` and `watch_reason` (movies) |
 | `review_scores` | one category of one review | `review_id`, `category`, `score`, `text` |
 
 **Why give scores their own table?** The obvious design is a column per rating:
@@ -356,9 +377,19 @@ media type would add columns that are empty for everything else. With one *row* 
 new categories need no change to the tables. The categories for each media type are listed in
 `app/media.py`, and the API sends that list to the frontend, which builds its form from it.
 
-**Why a `media_items` table, when RAWG has the games?** Reviews point at "a media item", not
-"a game", which is what lets films and books join later. We only store items that have been
-reviewed, plus their title and cover, so the "My reviews" page doesn't need to call RAWG.
+**What about fields that only one type has?** `hours_played`, `first_watch` and `watch_reason`
+are ordinary columns that stay empty (null) for other types. That's the very thing we avoided for
+scores, so why accept it here? There are only a few of them, and a real column has a real type
+that the database checks. If a type ever needs many, its own table would be the better choice.
+
+Each type's request schema adds its own fields to a shared one: `GameReviewRequest` and
+`MovieReviewRequest` both extend `ReviewRequest`. `save_review` copies whatever was added, so it
+doesn't need to know which type it's saving. On the frontend, `reviews/extraFields.ts` does the
+same job for the form.
+
+**Why a `media_items` table, when RAWG and TMDB have the details?** Reviews point at "a media item", not
+"a game", which is what let movies join without changing this table. We only store items that have been
+reviewed, plus their title and cover, so the "My reviews" page doesn't need to call anyone.
 
 ### Let the database enforce the rules
 
@@ -372,15 +403,15 @@ Code can have bugs and gets rewritten. Constraints protect the data regardless.
 
 ### The endpoints
 
-| Endpoint (under `/api/v1/games/{id}`) | Job |
+| Endpoint (under `/api/v1/games/{id}` or `/api/v1/movies/{id}`) | Job |
 |---|---|
 | `GET /reviews` | Everyone's reviews, the average and the list of categories. |
 | `PUT /review` | Write *or* edit your own review. |
 | `DELETE /review` | Delete your own review. |
 
 `GET /api/v1/my-reviews` lists everything *you* have reviewed. It sits outside `/games`
-because it will cover films and books too. It needs only our own database, thanks to the
-title and cover kept in `media_items`, so it works even when RAWG is down.
+and `/movies` because it covers both. It needs only our own database, thanks to the
+title and cover kept in `media_items`, so it works even when RAWG or TMDB is down.
 
 **Why `PUT` for both?** `PUT` means "make it look like this". Sending it twice has the same
 result as sending it once, so a double-click or a retry is harmless. It also means the
@@ -390,18 +421,18 @@ frontend needs only one save function.
 address doesn't include a review ID or user ID; the server takes "whose" from the session.
 
 **What if two saves arrive together?** Both might see "no review yet" and both try to create
-one. `save_review` locks the game's row in `media_items` first, so they take turns: the
+one. `save_review` locks the item's row in `media_items` first, so they take turns: the
 first creates the review and the second edits it.
 
 ### Keeping lists up to date after a change
 
-The same review appears on the game page and on "My reviews", and each has its own cached
+The same review appears on the game or movie page and on "My reviews", and each has its own cached
 request. Every review request's cache key starts with `reviews`, so saving or deleting marks
 them all as out of date in one go, rather than having to remember which pages are affected.
 
 ### Average user score
 
-It's the average of everyone's **Overall** rating, rather than of all five categories,
+It's the average of everyone's **Overall** rating, rather than of every category,
 because Overall is the reviewer's own verdict. It's worked out from the reviews each time
 instead of being stored, so it can never be out of date.
 
@@ -409,7 +440,7 @@ instead of being stored, so it can never be out of date.
 |---|---|
 | `backend/app/media.py` | Media types and their rating categories. |
 | `backend/app/reviews.py` | Finding, saving and deleting reviews of any media type. |
-| `backend/app/api/reviews.py` | The endpoints for games. |
+| `backend/app/api/reviews.py` | The endpoints, for games and movies. |
 | `frontend/src/reviews/` | The review list, cards and form. |
 
 ## How the database code fits together
@@ -431,17 +462,46 @@ copy of the database (yours, a server's) ends up with the same structure.
 inside a transaction that's rolled back at the end, so every test starts from an empty,
 predictable state.
 
-## Designed for more media types later
+## Designed for more than one media type
 
-Games come from RAWG today; TV, movies and books will come from other APIs later:
+Games came first, and movies were the test of whether the design really was modular.
 
-- A generic **media item** concept (`media_type` = game / movie / tv / book, plus the
-  external provider's ID), so reviews point at "a media item", not specifically "a game".
-- One **provider module per external API** in `app/providers/` (`rawg` now, others later),
-  each offering `search` and `get_details`, so adding a media type means adding a provider,
-  not rewriting the review system. We'll write down a formal shared interface when the second
-  provider arrives, because with only one we'd be guessing what they have in common.
-- **Review categories are defined per media type** in `app/media.py`, so a book can have
-  different ones from a game.
-- Still specific to games: the `hours_played` column (optional, so it can stay empty) and the
-  review endpoints, which would get an equivalent for each new type.
+**What needed no change:** the tables for media items and scores, finding and deleting reviews,
+averages, and the rule of one review each. **What had to be pulled apart first:** talking to an
+outside service, turning its failures into errors, and most of the frontend's search and details
+pages. These had been written for games, and are now shared:
+
+| Shared piece | Job |
+|---|---|
+| `backend/app/providers/json_api.py` | Calls an outside service, checks the reply and keeps the API key out of the logs. |
+| `provider_errors` in `backend/app/api/errors.py` | Turns a provider's failures into 404 or 502 errors. |
+| `backend/app/schemas/search.py` | The shape of a page of results, whatever they are. |
+| `frontend/src/media/` | Search form, results, cards and details page. |
+
+**Why wait until now to share them?** With only games, we'd have been guessing which parts other
+types have in common. With two real examples we can see it.
+
+**Why isn't there a common `Provider` class?** RAWG and TMDB turned out to share *how* they're
+called, but not *what* you can ask: the filters differ, and TMDB splits text search from
+browsing. Nothing in our code needs to treat them as interchangeable, so a shared interface would
+only hide those differences.
+
+**Why separate endpoints for `/games` and `/movies`**, rather than one `/media/{type}`? Each has
+its own filters, details and review fields. Separate endpoints let FastAPI check and document
+each one exactly. They're short, because the work happens in shared functions.
+
+### Adding another media type
+
+Say, books:
+
+1. **`backend/app/media.py`:** add the `MediaType` and its rating categories.
+2. **`backend/app/schemas/`:** describe a book and its search. If its reviews have extra fields,
+   add a `BookReviewRequest`, columns of the same names in `models/review.py`, and a migration.
+3. **`backend/app/providers/`:** write a client that uses `JsonApi`. Add its key to `config.py`,
+   `.env.example` and `tests/conftest.py`.
+4. **`backend/app/api/`:** add `books.py`, and the three review endpoints in `reviews.py`.
+   Include both routers in `main.py`.
+5. **Frontend:** add `'book'` to `MediaType` in `api/reviews.ts`. TypeScript then points out
+   everywhere that needs a decision, such as the review form's extra fields.
+6. **Frontend pages:** add `api/books.ts`, a `books/` folder and two pages, using `movies/` as
+   the pattern. Add the routes to `App.tsx` and a link to `AppLayout`.

@@ -1,17 +1,18 @@
 import { useState } from 'react'
 import { getErrorMessage } from '../api/client'
+import type { MediaRef } from '../api/reviews'
 import { useCurrentUser } from '../auth/hooks'
 import { Button } from '../components/Button'
 import { ErrorMessage } from '../components/ErrorMessage'
-import { useDeleteReview, useGameReviews } from './hooks'
+import { useDeleteReview, useReviews } from './hooks'
 import { ReviewCard } from './ReviewCard'
 import { ReviewForm } from './ReviewForm'
 
-/** Everyone's reviews of a game, with yours first and the form to write or edit it. */
-export function ReviewSection({ gameId }: { gameId: number }) {
+/** Everyone's reviews of a game or movie, with yours first and the form to write or edit it. */
+export function ReviewSection({ media }: { media: MediaRef }) {
   const { data: user } = useCurrentUser()
-  const { data, error } = useGameReviews(gameId)
-  const remove = useDeleteReview(gameId)
+  const { data, error } = useReviews(media)
+  const remove = useDeleteReview(media)
   const [isEditing, setIsEditing] = useState(false)
 
   function handleDelete() {
@@ -36,7 +37,7 @@ export function ReviewSection({ gameId }: { gameId: number }) {
 
         {data && isEditing && (
           <ReviewForm
-            gameId={gameId}
+            media={media}
             categories={data.categories}
             review={mine}
             onClose={() => setIsEditing(false)}

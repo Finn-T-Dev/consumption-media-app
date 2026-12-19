@@ -9,8 +9,8 @@ from app.db import Base
 class MediaItem(Base):
     """Something that has been reviewed. Created the first time anyone reviews it.
 
-    The full details stay with the provider (RAWG for games). We keep just enough to list
-    reviews without calling it.
+    The full details stay with the provider (RAWG for games, TMDB for movies). We keep
+    just enough to list reviews without calling it.
     """
 
     __tablename__ = "media_items"

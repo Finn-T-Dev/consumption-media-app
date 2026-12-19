@@ -1,7 +1,8 @@
 import { vi } from 'vitest'
 import type { User } from '../api/auth'
 import type { GameDetails, GameFilters } from '../api/games'
-import type { Category, Review, ReviewRequest } from '../api/reviews'
+import type { MovieDetails } from '../api/movies'
+import type { Category, MediaType, Review, ReviewRequest } from '../api/reviews'
 
 export const alice: User = {
   id: 1,
@@ -29,15 +30,39 @@ export const hades: GameDetails = {
   rawg_url: 'https://rawg.io/games/hades-2018',
 }
 
+export const inception: MovieDetails = {
+  id: 27205,
+  title: 'Inception',
+  original_title: null,
+  released: '2010-07-15',
+  tagline: 'Your mind is the scene of the crime.',
+  description: 'A thief steals secrets from dreams.',
+  image_url: null,
+  website: null,
+  genres: ['Action', 'Science Fiction'],
+  directors: ['Christopher Nolan'],
+  cast: ['Leonardo DiCaprio', 'Elliot Page'],
+  runtime_minutes: 148,
+  tmdb_rating: 8.373,
+  tmdb_rating_count: 41038,
+  tmdb_url: 'https://www.themoviedb.org/movie/27205',
+}
+
 const filters: GameFilters = {
   platforms: [{ id: 7, name: 'Nintendo' }],
   genres: [{ id: 4, name: 'Action' }],
 }
 
-const categories: Category[] = [
-  { key: 'gameplay', label: 'Gameplay' },
-  { key: 'overall', label: 'Overall' },
-]
+const categories: Record<MediaType, Category[]> = {
+  game: [
+    { key: 'gameplay', label: 'Gameplay' },
+    { key: 'overall', label: 'Overall' },
+  ],
+  movie: [
+    { key: 'plot', label: 'Plot/Narrative' },
+    { key: 'overall', label: 'Overall' },
+  ],
+}
 
 export function makeReview(changes: Partial<Review> = {}): Review {
   return {
@@ -46,6 +71,8 @@ export function makeReview(changes: Partial<Review> = {}): Review {
     username: 'bob',
     would_recommend: true,
     hours_played: 40,
+    first_watch: null,
+    watch_reason: null,
     scores: {
       gameplay: { score: 9, text: 'Great fun.' },
       overall: { score: 8, text: '' },
@@ -64,10 +91,36 @@ function error(status: number, code: string, message: string): Response {
   return json(status, { detail: { code, message } })
 }
 
+function listReviews(type: MediaType, reviews: Review[]): Response {
+  const overall = reviews.map((review) => review.scores.overall.score)
+  const sum = overall.reduce((total, score) => total + score, 0)
+  return json(200, {
+    categories: categories[type],
+    average_score: overall.length > 0 ? sum / overall.length : null,
+    reviews,
+  })
+}
+
+function myReviews(user: User, reviews: Review[], type: MediaType, id: number, title: string) {
+  return reviews
+    .filter((review) => review.user_id === user.id)
+    .map((review) => ({
+      media_type: type,
+      media_id: String(id),
+      title,
+      image_url: null,
+      overall_score: review.scores.overall.score,
+      would_recommend: review.would_recommend,
+      hours_played: review.hours_played,
+      first_watch: review.first_watch,
+      updated_at: review.updated_at,
+    }))
+}
+
 /**
  * Replaces fetch() with a tiny in-memory version of our API, so tests exercise the real API
  * client. Change `sessionUser` mid-test to simulate e.g. an expired session, or `games` and
- * `totalGames` to change what a search finds. `searches` records each search's parameters.
+ * `totalGames` to change what a search finds. `searches` records each search's parameters. `reviews` are all of Hades, and `movieReviews` of Inception.
  */
 export function installFakeBackend(options: { account?: User; loggedIn?: boolean } = {}) {
   const account = options.account ?? alice
@@ -78,6 +131,7 @@ export function installFakeBackend(options: { account?: User; loggedIn?: boolean
     totalGames: 1,
     searches: [] as string[],
     reviews: [] as Review[],
+    movieReviews: [] as Review[],
     failNextSave: false,
     loginBlocked: false,
   }
@@ -88,7 +142,7 @@ export function installFakeBackend(options: { account?: User; loggedIn?: boolean
 
     const [path, queryString = ''] = url.split('?')
 
-    if (path.startsWith('/api/v1/games') && !backend.sessionUser) {
+    if (/^\/api\/v1\/(games|movies)/.test(path) && !backend.sessionUser) {
       return error(401, 'not_authenticated', 'Please log in.')
     }
 
@@ -101,7 +155,7 @@ export function installFakeBackend(options: { account?: User; loggedIn?: boolean
           items: backend.games,
           total,
           page,
-          page_size: 20,
+          page_count: Math.ceil(total / 20),
           has_next: page * 20 < total,
         })
       }
@@ -109,31 +163,36 @@ export function installFakeBackend(options: { account?: User; loggedIn?: boolean
         return json(200, filters)
       case `GET /api/v1/games/${hades.id}`:
         return json(200, hades)
-      case `GET /api/v1/games/${hades.id}/reviews`: {
-        const overall = backend.reviews.map((review) => review.scores.overall.score)
-        const sum = overall.reduce((total, score) => total + score, 0)
-        return json(200, {
-          categories,
-          average_score: overall.length > 0 ? sum / overall.length : null,
-          reviews: backend.reviews,
+      case `GET /api/v1/games/${hades.id}/reviews`:
+        return listReviews('game', backend.reviews)
+      case 'GET /api/v1/movies':
+        backend.searches.push(queryString)
+        return json(200, { items: [inception], total: 1, page: 1, page_count: 1, has_next: false })
+      case 'GET /api/v1/movies/filters':
+        return json(200, { genres: [{ id: 27, name: 'Horror' }] })
+      case `GET /api/v1/movies/${inception.id}`:
+        return json(200, inception)
+      case `GET /api/v1/movies/${inception.id}/reviews`:
+        return listReviews('movie', backend.movieReviews)
+      case `PUT /api/v1/movies/${inception.id}/review`: {
+        const saved = makeReview({
+          hours_played: null,
+          ...(JSON.parse(rawBody) as ReviewRequest),
+          id: 200,
+          user_id: account.id,
+          username: account.username,
         })
+        backend.movieReviews = [saved]
+        return json(200, saved)
       }
+      case `DELETE /api/v1/movies/${inception.id}/review`:
+        backend.movieReviews = []
+        return new Response(null, { status: 204 })
       case 'GET /api/v1/my-reviews':
-        return json(
-          200,
-          backend.reviews
-            .filter((review) => review.user_id === account.id)
-            .map((review) => ({
-              media_type: 'game',
-              media_id: String(hades.id),
-              title: hades.name,
-              image_url: null,
-              overall_score: review.scores.overall.score,
-              would_recommend: review.would_recommend,
-              hours_played: review.hours_played,
-              updated_at: review.updated_at,
-            })),
-        )
+        return json(200, [
+          ...myReviews(account, backend.reviews, 'game', hades.id, hades.name),
+          ...myReviews(account, backend.movieReviews, 'movie', inception.id, inception.title),
+        ])
       case `PUT /api/v1/games/${hades.id}/review`: {
         if (backend.failNextSave) {
           backend.failNextSave = false

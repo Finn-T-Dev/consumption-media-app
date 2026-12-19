@@ -1,11 +1,12 @@
 import type { SubmitEvent } from 'react'
 import { getErrorMessage } from '../api/client'
-import type { Category, Review } from '../api/reviews'
+import type { Category, MediaRef, Review } from '../api/reviews'
 import { Button } from '../components/Button'
+import { Checkbox } from '../components/Checkbox'
 import { ErrorMessage } from '../components/ErrorMessage'
 import { SelectField } from '../components/SelectField'
 import { TextArea } from '../components/TextArea'
-import { TextField } from '../components/TextField'
+import { EXTRA_FIELDS } from './extraFields'
 import { useSaveReview } from './hooks'
 
 // 10, 9.5, 9 ... 0. It starts blank so nobody submits a score they didn't choose.
@@ -18,24 +19,24 @@ const SCORE_OPTIONS = [
 ]
 
 interface ReviewFormProps {
-  gameId: number
+  media: MediaRef
   categories: Category[]
   /** The review being edited, if there is one. */
   review?: Review
   onClose: () => void
 }
 
-export function ReviewForm({ gameId, categories, review, onClose }: ReviewFormProps) {
-  const save = useSaveReview(gameId)
+export function ReviewForm({ media, categories, review, onClose }: ReviewFormProps) {
+  const save = useSaveReview(media)
+  const { Fields: ExtraFields, read: readExtraFields } = EXTRA_FIELDS[media.type]
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    const hours = String(form.get('hours_played'))
     save.mutate(
       {
         would_recommend: form.has('would_recommend'), // unticked boxes aren't sent at all
-        hours_played: hours === '' ? null : Number(hours),
+        ...readExtraFields(form),
         scores: Object.fromEntries(
           categories.map(({ key }) => [
             key,
@@ -73,26 +74,12 @@ export function ReviewForm({ gameId, categories, review, onClose }: ReviewFormPr
           </div>
         </fieldset>
       ))}
-      <div className="max-w-48">
-        <TextField
-          label="Hours played (optional)"
-          name="hours_played"
-          type="number"
-          min={0}
-          max={100000}
-          step={0.1}
-          defaultValue={review?.hours_played ?? ''}
-        />
-      </div>
-      <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          name="would_recommend"
-          defaultChecked={review?.would_recommend}
-          className="size-4 accent-indigo-500"
-        />
-        I would recommend this
-      </label>
+      <ExtraFields review={review} />
+      <Checkbox
+        label="I would recommend this"
+        name="would_recommend"
+        defaultChecked={review?.would_recommend}
+      />
       {save.isError && <ErrorMessage>{getErrorMessage(save.error)}</ErrorMessage>}
       <div className="flex items-center gap-4">
         <Button type="submit" disabled={save.isPending}>

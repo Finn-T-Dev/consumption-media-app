@@ -3,12 +3,14 @@
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-from app.api import auth, games, reviews
+from app.api import auth, games, movies, reviews
 
-app = FastAPI(title="Game Review API")
+app = FastAPI(title="Media Review API")
 app.include_router(auth.router)
 app.include_router(games.router)
-app.include_router(reviews.router)
+app.include_router(movies.router)
+app.include_router(reviews.games_router)
+app.include_router(reviews.movies_router)
 app.include_router(reviews.my_reviews_router)
 
 

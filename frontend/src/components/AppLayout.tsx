@@ -14,7 +14,13 @@ export function AppLayout() {
       <header className="border-b border-slate-800">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
           <Link to="/" className="mr-auto text-lg font-bold">
-            Game Reviews
+            Media Reviews
+          </Link>
+          <Link to="/" className="text-sm text-slate-300 hover:text-white">
+            Games
+          </Link>
+          <Link to="/movies" className="text-sm text-slate-300 hover:text-white">
+            Movies
           </Link>
           <Link to="/my-reviews" className="text-sm text-slate-300 hover:text-white">
             My reviews
@@ -37,12 +43,22 @@ export function AppLayout() {
         {logout.isError && <ErrorMessage>{getErrorMessage(logout.error)}</ErrorMessage>}
         <Outlet />
       </main>
-      {/* RAWG's terms ask for a link wherever its data is used. */}
+      {/* RAWG's terms ask for a link, and TMDB's for this exact sentence. */}
       <footer className="mx-auto max-w-5xl px-4 pb-8 text-sm text-slate-400">
         Game data from{' '}
         <a href="https://rawg.io" target="_blank" rel="noreferrer" className="underline">
           RAWG
         </a>
+        . Movie data from{' '}
+        <a
+          href="https://www.themoviedb.org"
+          target="_blank"
+          rel="noreferrer"
+          className="underline"
+        >
+          TMDB
+        </a>
+        . This product uses the TMDB API but is not endorsed or certified by TMDB.
       </footer>
     </>
   )

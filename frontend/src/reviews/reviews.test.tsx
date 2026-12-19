@@ -113,10 +113,10 @@ describe('my reviews page', () => {
     expect(await screen.findByText('3.5')).toBeInTheDocument()
   })
 
-  it('suggests finding a game when there are none', async () => {
+  it('suggests finding something when there are none', async () => {
     const backend = installFakeBackend({ loggedIn: true })
     backend.reviews = [makeReview()]
     renderApp('/my-reviews')
-    expect(await screen.findByRole('link', { name: 'Find a game to review' })).toBeInTheDocument()
+    expect(await screen.findByText(/You haven't reviewed anything yet/)).toBeInTheDocument()
   })
 })

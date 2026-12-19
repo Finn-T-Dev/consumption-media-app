@@ -1,25 +1,16 @@
 """Client for the RAWG video game database (https://api.rawg.io/docs/)."""
 
-import logging
 from datetime import UTC, datetime
 from functools import lru_cache
+from math import ceil
 
 import httpx
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from app.config import get_settings
-from app.providers import ProviderError, ProviderNotFoundError
-from app.schemas.games import (
-    FilterOption,
-    GameDetails,
-    GameFilters,
-    GameSearch,
-    GameSearchResponse,
-    GameSort,
-    GameSummary,
-)
-
-logger = logging.getLogger(__name__)
+from app.providers.json_api import JsonApi, safe_url
+from app.schemas.games import GameDetails, GameFilters, GameSearch, GameSort, GameSummary
+from app.schemas.search import FilterOption, SearchResponse
 
 BASE_URL = "https://api.rawg.io/api"
 PAGE_SIZE = 20
@@ -115,42 +106,20 @@ class _RawgSearchPage(BaseModel):
 
 class RawgClient:
     def __init__(self, api_key: str, transport: httpx.BaseTransport | None = None) -> None:
-        """`transport` lets tests supply canned replies instead of using the network."""
-        self._api_key = api_key
-        self._http = httpx.Client(base_url=BASE_URL, timeout=10, transport=transport)
+        self._api = JsonApi("RAWG", BASE_URL, {"key": api_key}, transport)
 
-    def search(self, search: GameSearch) -> GameSearchResponse:
-        result = self._get("/games", _search_params(search), _RawgSearchPage)
-        return GameSearchResponse(
+    def search(self, search: GameSearch) -> SearchResponse[GameSummary]:
+        result = self._api.get("/games", _search_params(search), _RawgSearchPage)
+        return SearchResponse(
             items=[_to_summary(game) for game in result.results],
             total=result.count,
             page=search.page,
-            page_size=PAGE_SIZE,
+            page_count=ceil(result.count / PAGE_SIZE),
             has_next=result.next is not None,
         )
 
     def get_details(self, game_id: int) -> GameDetails:
-        return _to_details(self._get(f"/games/{game_id}", {}, _RawgGameDetails))
-
-    def _get[T: BaseModel](self, path: str, params: dict[str, str], model: type[T]) -> T:
-        # The API key is part of the URL, so never log the URL or an httpx error's text.
-        try:
-            response = self._http.get(path, params={**params, "key": self._api_key})
-        except httpx.HTTPError as exc:
-            logger.warning("RAWG request to %s failed: %s", path, type(exc).__name__)
-            raise ProviderError("RAWG could not be reached") from None
-        if response.status_code == httpx.codes.NOT_FOUND:
-            raise ProviderNotFoundError
-        if response.status_code != httpx.codes.OK:
-            # 401 means a bad API key or that the monthly request limit has been used up.
-            logger.warning("RAWG request to %s returned %s", path, response.status_code)
-            raise ProviderError(f"RAWG returned {response.status_code}")
-        try:
-            return model.model_validate_json(response.content)
-        except ValidationError as exc:
-            fields = [error["loc"] for error in exc.errors()]
-            logger.warning("RAWG reply from %s had unexpected fields: %s", path, fields)
-            raise ProviderError("RAWG sent an unexpected reply") from None
+        return _to_details(self._api.get(f"/games/{game_id}", {}, _RawgGameDetails))
 
 
 @lru_cache
@@ -207,7 +176,7 @@ def _to_details(game: _RawgGameDetails) -> GameDetails:
         released=game.released,
         description=(game.description_raw or "").strip(),
         image_url=_resized(game.background_image, 1280),
-        website=_safe_url(game.website),
+        website=safe_url(game.website),
         platforms=_platform_names(game.platforms),
         genres=_names(game.genres),
         developers=_names(game.developers),
@@ -237,8 +206,3 @@ def _resized(url: str | None, width: int) -> str | None:
             f"https://media.rawg.io/media/resize/{width}/-/{folder}/",
         )
     return url
-
-
-def _safe_url(url: str | None) -> str | None:
-    """Anyone can edit RAWG, so don't pass on links such as "javascript:..."."""
-    return url if url and url.lower().startswith(("https://", "http://")) else None

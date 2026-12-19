@@ -13,6 +13,7 @@ class Settings(BaseSettings):
 
     database_url: str
     rawg_api_key: str
+    tmdb_api_key: str
     jwt_secret: str
     # Only send the session cookie over HTTPS. Browsers such as Chrome and Firefox make an
     # exception for http://localhost; set COOKIE_SECURE=false if yours doesn't (Safari).

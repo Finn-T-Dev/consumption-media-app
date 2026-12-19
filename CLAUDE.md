@@ -3,6 +3,10 @@ Implement a game review website (private, invite only) that enables users to sea
 When selected, information about the game should display (name, title, platform(s), developer(s), publisher(s), metacritic average review score, average user score).
 
 ## Implementation Details
+Users will be provided with accounts they can use to log in. Accounts will be linked to saved review data in a relational database, enabling persistent storage.
+
+A modular design that enables expansion to further media categories would be beneficial. I will expand the scope to include TV shows, movies and books at a later date.
+### Video Game Reviews
 Users can leave their own review for a game, giving it a rating from 0-10 in increments of 0.5 for the following categories: 
 1. Gameplay
 2. Systems Design
@@ -14,11 +18,22 @@ Users can leave their own review for a game, giving it a rating from 0-10 in inc
 - Check box for if user would recommend
 - Hours played
 
-Users will be provided with accounts they can use to log in. Accounts will be linked to saved review data in a relational database, enabling persistent storage.
-
-A modular design that enables expansion to further media categories would be beneficial. I will expand the scope to include TV shows, movies and books at a later date.
-
 RAWG is the game database of choice for all video game-related API queries.
+
+### Movie Reviews
+As with games, users can leave their own reviews (1 editable review per user per movie). Ratings range from 0-10 in increments of 0.5 for the following categories:
+1. Cinematography
+2. Plot/Narrative
+3. Character Dialogue/Writing
+4. Enjoyability/Fun Factor
+5. Overall
+
+- Text fields to add text for each category.
+- check box for if user would recommend.
+- check box for first time watching.
+- Text field for 'what drew you to this film/made you want to watch it?'
+
+TMDB is the movie database of choice for all movie-related API queries. 
 
 ### Accounts & Invite-Only Access
 There is **no public sign-up endpoint or page**. Accounts are created by an admin:

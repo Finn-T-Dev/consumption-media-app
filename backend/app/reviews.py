@@ -86,7 +86,8 @@ def save_review(
         review = Review(user=user, media_item_id=item.id)
         db.add(review)
     review.would_recommend = data.would_recommend
-    review.hours_played = None if data.hours_played is None else round(data.hours_played, 1)
+    for field, value in data.extra_fields().items():
+        setattr(review, field, value)
     review.updated_at = datetime.now(UTC)
     for key, given in data.scores.items():
         if key not in review.scores:

@@ -30,7 +30,10 @@ class Review(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     media_item_id: Mapped[int] = mapped_column(ForeignKey("media_items.id"), index=True)
     would_recommend: Mapped[bool]
-    hours_played: Mapped[float | None] = mapped_column(Numeric(7, 1, asdecimal=False))
+    # Only some media types use these; they stay null for the others.
+    hours_played: Mapped[float | None] = mapped_column(Numeric(7, 1, asdecimal=False))  # games
+    first_watch: Mapped[bool | None]  # movies: was this their first time seeing it?
+    watch_reason: Mapped[str | None] = mapped_column(Text)  # movies: what drew them to it
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
